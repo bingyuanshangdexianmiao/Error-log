@@ -8,7 +8,7 @@ const stackKey = /stack|backtrace|traceback|^frames$/i;
 const locationText = /[\\/]|\b(?:file|data|blob|mailto):|%(?:25)*(?:2f|5c)|\?[^\s#=]+=[^\s]*|\bwww\./i;
 const secretText = /\b(?:bearer\s+|(?:password|passwd|pwd|[\w-]*token|[\w-]*secret|api[_-]?key|authorization|cookie|session(?:id)?)["']?\s*[:=])|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i;
 const frameText = /^\s*(?:at\s+|(?:[^\s@]*@)(?:\S+:\/\/|\/)|Traceback \(most recent call last\))/i;
-const logFields = ['timestamp', 'type', 'level', 'content', 'count', 'first', 'last', 'firstSeen', 'lastSeen', 'source', 'sources'];
+const logFields = ['timestamp', 'type', 'level', 'rawType', 'content', 'parts', 'count', 'first', 'last', 'firstSeen', 'lastSeen', 'source', 'sources', 'location'];
 
 function scrubString(value, includeStack) {
     const lines = value.split(/\r\n?|\n/);
@@ -49,8 +49,44 @@ function scrub(value, includeStack, depth = 0, seen = new WeakSet()) {
     } finally { seen.delete(value); }
 }
 
-export function shareReportText({ foundry, system, modules, logs }, { includeInactive = false, includeStack = false } = {}) {
+function cloneSnapshot(snapshot) {
+    if (typeof structuredClone === 'function') return structuredClone(snapshot);
+    return JSON.parse(JSON.stringify(snapshot));
+}
+
+function snapshotMeta(snapshot) {
+    const scope = snapshot.scope || {};
+    const summary = snapshot.summary || {};
+    const logs = Array.isArray(snapshot.logs) ? snapshot.logs : [];
+    const first = logs.map(log => log.firstSeen).filter(value => typeof value === 'string' && value).sort()[0];
+    const last = logs.map(log => log.lastSeen).filter(value => typeof value === 'string' && value).sort().at(-1);
+    const timeRange = first && last ? { firstSeen: first, lastSeen: last } : undefined;
+    const summaryData = {
+        counts: summary.counts,
+        totalCount: summary.totalCount,
+        groupCount: summary.groupCount,
+        retainedGroups: snapshot.retainedGroups ?? summary.retainedGroups,
+        evicted: snapshot.evicted,
+        retentionLimit: snapshot.retentionLimit
+    };
+    if (timeRange) summaryData.timeRange = timeRange;
+    return {
+        version: 1,
+        reportType: 'share',
+        generatedAt: snapshot.generatedAt || new Date().toISOString(),
+        scope: {
+            activeTab: scrub(scope.activeTab, false),
+            isRegexSearch: Boolean(scope.isRegexSearch),
+            hasSearchQuery: Boolean(scope.hasSearchQuery ?? (typeof scope.searchQuery === 'string' && scope.searchQuery.length))
+        },
+        summary: scrub(summaryData, false)
+    };
+}
+
+export function shareReportText(snapshot, { includeInactive = false, includeStack = false } = {}) {
+    const { foundry, system = {}, modules = [], logs = [] } = snapshot;
     const report = {
+        ...snapshotMeta(snapshot),
         foundry: scrub(foundry, false),
         system: scrub({ id: system.id, version: system.version }, false),
         modules: modules.filter(m => includeInactive || m.active).map(({ id, version, active }) => scrub({ id, version, active }, false)),
@@ -60,14 +96,16 @@ export function shareReportText({ foundry, system, modules, logs }, { includeIna
 }
 
 export function openShareReport(snapshot) {
+    // Capture once so live LogStore mutations cannot change the preview while toggling options.
+    const stableSnapshot = cloneSnapshot(snapshot);
     const el = (tag, text) => {
         const node = document.createElement(tag);
         if (text) node.textContent = text;
         return node;
     };
     const dialog = el('dialog');
+    dialog.className = 'error-log-share';
     dialog.setAttribute('aria-label', '分享诊断报告');
-    dialog.style.cssText = 'width:min(44rem,90vw);max-height:90vh;overflow:auto';
     const checkbox = (label) => {
         const field = el('label');
         const input = el('input');
@@ -82,8 +120,8 @@ export function openShareReport(snapshot) {
     const preview = el('textarea');
     preview.readOnly = true;
     preview.setAttribute('aria-label', '将下载的 JSON 全文');
-    preview.style.cssText = 'display:block;width:100%;height:40vh;font-family:monospace';
-    const update = () => { preview.value = shareReportText(snapshot, { includeInactive: inactive.checked, includeStack: stack.checked }); };
+    preview.className = 'error-log-share-preview';
+    const update = () => { preview.value = shareReportText(stableSnapshot, { includeInactive: inactive.checked, includeStack: stack.checked }); };
     inactive.addEventListener('change', update);
     stack.addEventListener('change', update);
     const download = el('button', '下载此预览（JSON）');

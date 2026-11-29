@@ -4,6 +4,9 @@ import { shareReportText, openShareReport } from '../scripts/share-report.mjs';
 
 const env = {
     foundry: '14.370', system: { id: 'test', version: '3' },
+    generatedAt: '2026-01-01T00:00:00.000Z',
+    scope: { activeTab: 'error', isRegexSearch: false, searchQuery: 'PRIVATE' },
+    summary: { counts: { error: 1 }, totalCount: 1, groupCount: 1 }, retainedGroups: 7, evicted: 2, retentionLimit: 1000,
     modules: [{ id: 'enabled', active: true, version: '1' }, { id: 'disabled', active: false, version: '2' }],
     logs: [{ timestamp: '12:00', type: 'console', level: 'error', count: 5, firstSeen: '12:00', lastSeen: '12:02', source: { id: 'demo' }, rawText: 'PRIVATE', content: [{
         message: 'failed to render', stack: 'Error: failed to render\n    at render (file:///Users/PRIVATE/a.js:4:8)',
@@ -17,7 +20,13 @@ test('默认仅启用模组，不含堆栈、原始副本或私密字段；保�
     const original = JSON.stringify(env);
     const text = shareReportText(env);
     assert.doesNotMatch(text, /PRIVATE|disabled|stack|rawText/i);
-    const { logs: [l], modules } = JSON.parse(text);
+    const report = JSON.parse(text);
+    const { logs: [l], modules } = report;
+    assert.equal(report.version, 1);
+    assert.equal(report.generatedAt, env.generatedAt);
+    assert.equal(report.scope.hasSearchQuery, true);
+    assert.equal(report.scope.searchQuery, undefined);
+    assert.deepEqual(report.summary, { counts: { error: 1 }, totalCount: 1, groupCount: 1, retainedGroups: 7, evicted: 2, retentionLimit: 1000, timeRange: { firstSeen: '12:00', lastSeen: '12:02' } });
     assert.deepEqual(modules.map(m => m.id), ['enabled']);
     assert.deepEqual([l.count, l.firstSeen, l.lastSeen, l.source.id], [5, '12:00', '12:02', 'demo']);
     assert.equal(l.content[0].message, 'failed to render');
