@@ -33,6 +33,22 @@ test('默认仅启用模组，不含堆栈、原始副本或私密字段；保�
     assert.equal(JSON.stringify(env), original);
 });
 
+test('阅读索引按当前报告的发生次数排序；摘要从已脱敏内容生成', () => {
+    const logs = [
+        {type:'console',level:'error',content:[{message:'Failed to fetch', stack:'    at PRIVATE (anonymous)'}], count:3, summary:'PRIVATE'},
+        {type:'console',level:'error',content:[{message:'Failed to fetch', token:'PRIVATE'}], count:2},
+        {type:'console',level:'info',content:['ordinary notice'], count:1}
+    ];
+    const text = shareReportText({...env, logs});
+    assert.doesNotMatch(text, /PRIVATE/);
+    const {categories, logs:clean} = JSON.parse(text);
+    assert.equal(categories[0].occurrences, 5);
+    assert.equal(categories[0].groupCount, 2);
+    assert.equal(categories[0].category, clean[0].category);
+    assert.match(clean[0].summary, /Failed to fetch/);
+    assert.equal(clean[0].content[0].message, 'Failed to fetch');
+});
+
 test('缺少时间字段时省略时间区间', () => {
     const report = JSON.parse(shareReportText({ ...env, logs: [{ content: 'only content' }] }));
     assert.equal(Object.hasOwn(report.summary, 'timeRange'), false);
@@ -78,6 +94,14 @@ test('下载使用屏幕所示 JSON；勾选项更新预览后再下载', async 
     inactive.checked = true;
     inactive.handlers.change();
     assert.match(preview.value, /disabled/);
+    const client = nodes.filter(n => n.type === 'checkbox')[2];
+    assert.equal(client.checked, true);
+    client.checked = false;
+    client.handlers.change();
+    const withoutClient = JSON.parse(preview.value);
+    assert.equal(withoutClient.client, undefined);
+    assert.equal(withoutClient.environmentConfidence.client, undefined);
+    assert.equal(withoutClient.foundry, env.foundry);
     download.click();
     assert.equal(await result.text(), preview.value);
     assert.equal(nodes.at(-1).download, 'error-log-share.json');

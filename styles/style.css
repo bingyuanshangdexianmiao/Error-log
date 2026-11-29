@@ -442,6 +442,29 @@ dialog.error-log-share :focus-visible,
     color: var(--el-text);
 }
 
+.error-log-layout .log-overview {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 5px;
+}
+
+.error-log-layout .log-category {
+    flex: none;
+    border: 1px solid var(--el-border);
+    border-radius: 3px;
+    padding: 0 4px;
+    color: var(--el-muted);
+    font-size: 11px;
+}
+
+.error-log-layout .log-summary {
+    color: var(--el-text);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
 .error-log-layout .log-body {
     margin-top: 4px;
     font: 12.5px/1.5 var(--el-mono);

@@ -1,3 +1,5 @@
+import {classifyLog} from './log-classification.mjs';
+
 // Map insertion order tracks the last occurrence; its oldest group is evicted first.
 export class LogStore {
     groups = new Map();
@@ -33,7 +35,7 @@ export class LogStore {
             this.groups.delete(key);
             this.groups.set(key, existing);
         } else {
-            Object.assign(record, {count: 1, firstSeen: now.toISOString(), lastSeen: now.toISOString(), sources: stackSources(record.content)});
+            Object.assign(record, classifyLog(record), {count: 1, firstSeen: now.toISOString(), lastSeen: now.toISOString(), sources: stackSources(record.content)});
             this.keys.set(record, key);
             this.groups.set(key, record);
         }

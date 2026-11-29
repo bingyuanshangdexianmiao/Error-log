@@ -1,3 +1,5 @@
+import {collectEnvironment} from './report-environment.mjs';
+
 // Project Foundry models to plain, minimal data BEFORE handing them to the preview.
 // In particular, never clone a Game/System/Module instance or a raw search expression.
 export function shareContext(game, viewer, collector, reproduction = null) {
@@ -12,8 +14,7 @@ export function shareContext(game, viewer, collector, reproduction = null) {
     }
     return {
         generatedAt: new Date().toISOString(),
-        foundry: game.version,
-        system: {id: game.system.id, version: game.system.version},
+        ...collectEnvironment(game),
         modules: Array.from(game.modules.values(), ({id, version, active}) => ({id, version, active})),
         logs,
         summary: {counts, totalCount, groupCount: logs.length},

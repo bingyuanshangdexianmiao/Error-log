@@ -336,7 +336,8 @@ class ErrorCollector {
                 contentStr = this._formatContentString(log.content);
             }
 
-            txt += `出现 ${log.count} 次 · 首次 ${log.firstSeen} · 最近 ${log.lastSeen}\n`;
+            txt += `【${log.category}】${log.summary}\n`;
+            txt += `级别：${log.level} · 出现 ${log.count} 次 · 首次 ${log.firstSeen} · 最近 ${log.lastSeen}\n`;
             if (log.sources.length) txt += `堆栈涉及：${log.sources.join('、')}\n`;
             txt += `[${time}] [${type}]\n${contentStr}\n----------------------------------------\n`;
         });
@@ -422,7 +423,7 @@ class ErrorLogViewer extends Application {
             if (log.level !== this.activeTab) return false;
             if (!query) return true;
             if (!this._matches.has(log)) {
-                const text = [log.location, ...log.sources, errorCollector._formatContentString(log.content)].join('\n');
+                const text = [log.location, ...log.sources, log.category, log.summary, errorCollector._formatContentString(log.content)].join('\n');
                 this._matches.set(log, regex ? regex.test(text) : text.toLowerCase().includes(needle));
             }
             return this._matches.get(log);
@@ -446,6 +447,8 @@ class ErrorLogViewer extends Application {
                 timestamp: l.timestamp.includes('T') ? l.timestamp.split('T')[1].replace('Z', '') : l.timestamp,
                 type: l.type === 'console' ? 'Console' : (l.type === 'uncaught' ? 'Error' : l.type === 'foundry' ? 'Foundry' : 'Promise'),
                 rawType: l.level,
+                category: l.category,
+                summary: l.summary,
                 location: l.location,
                 count: l.count, isMulti: l.count > 1, firstSeen: l.firstSeen, lastSeen: l.lastSeen,
                 sources: l.sources.join('、'),

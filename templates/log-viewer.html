@@ -20,7 +20,7 @@
                 <circle cx="6.75" cy="6.75" r="4.5"/>
                 <path d="m10.2 10.2 3.3 3.3"/>
             </svg>
-            <input type="search" name="search" aria-label="过滤消息、钩子位置或来源" placeholder="过滤消息、位置或来源…" value="{{searchQuery}}" autocomplete="off" spellcheck="false" {{#if invalidSearch}}aria-invalid="true" aria-describedby="error-log-result"{{/if}}>
+            <input type="search" name="search" aria-label="过滤分类、摘要、原文、钩子位置或来源" placeholder="搜索分类、消息或来源…" value="{{searchQuery}}" autocomplete="off" spellcheck="false" {{#if invalidSearch}}aria-invalid="true" aria-describedby="error-log-result"{{/if}}>
             <button type="button" name="toggle-search-mode" class="regex-toggle" aria-pressed="{{isRegexSearch}}" title="使用正则表达式匹配">.*</button>
         </div>
 
@@ -64,7 +64,8 @@
                 <span class="log-repeat {{#if this.isMulti}}is-multi{{/if}}" title="首次 {{this.firstSeen}} · 最近 {{this.lastSeen}}">×{{this.count}}</span>
                 <button type="button" class="ignore-btn" title="屏蔽后续相同消息" data-text="{{this.rawTextContent}}">屏蔽</button>
             </div>
-            <div class="log-body">{{#each this.parts}}{{#if source}}<button type="button" class="source-copy" title="点击复制源码位置"><span class="source-ref">{{text}}</span></button>{{else}}{{text}}{{/if}}{{/each}}</div>
+            <div class="log-overview"><span class="log-category" title="根据消息文本预分类，不代表故障归因">{{this.category}}</span><span class="log-summary" aria-label="摘要">{{this.summary}}</span></div>
+            <div class="log-body" aria-label="原文">{{#each this.parts}}{{#if source}}<button type="button" class="source-copy" title="点击复制源码位置"><span class="source-ref">{{text}}</span></button>{{else}}{{text}}{{/if}}{{/each}}</div>
             {{#if this.sources}}<div class="log-sources">涉及：<span>{{this.sources}}</span></div>{{/if}}
         </article>
         {{else}}

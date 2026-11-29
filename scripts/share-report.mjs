@@ -1,4 +1,7 @@
+import {REPORT_VERSION, reportEnvironment} from './report-environment.mjs';
+
 // Standalone: no Foundry globals, network requests, storage, or clipboard writes.
+import { classifyLog } from './log-classification.mjs';
 const OMIT = '[已脱敏]';
 const secretKey = /password|passwd|pwd|token|secret|authorization|credential|cookie|session|apikey|accesskey|privatekey|bearer|email|username|userid|worldid|headers|querystring/i;
 const locationKey = /path|url|uri$|href|filename|directory|hostname|address/i;
@@ -71,7 +74,7 @@ function snapshotMeta(snapshot) {
     };
     if (timeRange) summaryData.timeRange = timeRange;
     return {
-        version: 1,
+        version: REPORT_VERSION,
         reportType: 'share',
         generatedAt: snapshot.generatedAt || new Date().toISOString(),
         scope: scope.kind === 'reproduction' ? {
@@ -85,16 +88,37 @@ function snapshotMeta(snapshot) {
     };
 }
 
-export function shareReportText(snapshot, { includeInactive = false, includeStack = false } = {}) {
-    const { foundry, system = {}, modules = [], logs = [] } = snapshot;
+function buildShareReport(snapshot, { includeInactive = false, includeStack = false, includeClient = true } = {}) {
+    const { modules = [], logs = [] } = snapshot;
+    // Never copy a locally extracted headline: it may come from a private field
+    // or a stack that the user chose not to share. Classify the scrubbed copy.
+    const categories = new Map();
+    const reportLogs = logs.map(log => {
+        const fields = Object.fromEntries(logFields.filter(key => Object.hasOwn(log, key)).map(key => [key, log[key]]));
+        const clean = scrub(fields, includeStack);
+        const {category, summary} = classifyLog(clean);
+        const bucket = categories.get(category) ?? {category, groupCount: 0, occurrences: 0};
+        bucket.groupCount++;
+        bucket.occurrences += clean.count ?? 1;
+        categories.set(category, bucket);
+        return {category, summary, ...clean};
+    });
     const report = {
         ...snapshotMeta(snapshot),
-        foundry: scrub(foundry, false),
-        system: scrub({ id: system.id, version: system.version }, false),
+        categories: [...categories.values()].sort((a,b) => b.occurrences - a.occurrences),
+        ...reportEnvironment(snapshot),
         modules: modules.filter(m => includeInactive || m.active).map(({ id, version, active }) => scrub({ id, version, active }, false)),
-        logs: logs.map(log => scrub(Object.fromEntries(logFields.filter(key => Object.hasOwn(log, key)).map(key => [key, log[key]])), includeStack))
+        logs: reportLogs
     };
-    return JSON.stringify(report, null, 2);
+    if (!includeClient) {
+        delete report.client;
+        delete report.environmentConfidence.client;
+    }
+    return report;
+}
+
+export function shareReportText(snapshot, options) {
+    return JSON.stringify(buildShareReport(snapshot, options), null, 2);
 }
 
 export function openShareReport(snapshot) {
@@ -130,13 +154,22 @@ export function openShareReport(snapshot) {
     dialog.append(el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'), options);
     const inactive = checkbox('包含未启用模组');
     const stack = checkbox('包含脱敏后的堆栈');
+    const client = checkbox('包含浏览器和操作系统信息（版本为浏览器声明值）');
+    client.checked = true;
     const preview = el('textarea');
     preview.readOnly = true;
     preview.setAttribute('aria-label', '将下载的 JSON 全文');
     preview.className = 'error-log-share-preview';
-    const update = () => { preview.value = shareReportText(stableSnapshot, { includeInactive: inactive.checked, includeStack: stack.checked }); };
+    const overview = el('p');
+    const update = () => {
+        const report = buildShareReport(stableSnapshot, { includeInactive: inactive.checked, includeStack: stack.checked, includeClient: client.checked });
+        const leading = report.categories.slice(0, 3).map(c => `${c.category}（${c.groupCount} 组，${c.occurrences} 次）`);
+        overview.textContent = leading.length ? `常见类别：${leading.join('；')}` : '本次报告范围内没有日志。';
+        preview.value = JSON.stringify(report, null, 2);
+    };
     inactive.addEventListener('change', update);
     stack.addEventListener('change', update);
+    client.addEventListener('change', update);
     const download = el('button', '下载 JSON');
     download.type = 'button';
     download.className = 'share-primary';
@@ -156,7 +189,7 @@ export function openShareReport(snapshot) {
     actions.className = 'share-actions';
     actions.append(download, close);
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
-    dialog.append(preview, actions);
+    dialog.append(overview, preview, actions);
     update();
     document.body.append(dialog);
     dialog.showModal();
