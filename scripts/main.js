@@ -1,9 +1,8 @@
+import { LogStore } from './log-store.mjs';
 
 class ErrorCollector {
     constructor() {
-        this.logs = [];
-        this.maxLogs = 1000;
-        this.evicted = 0;
+        this.store = new LogStore();
         this.ignoreRules = new Set();
         this.compiledRules = new Map();
         // Store originals
@@ -14,6 +13,8 @@ class ErrorCollector {
         this.pendingConsoleErrors = new WeakMap();
         this._init();
     }
+
+    get logs() { return this.store.logs; }
 
     _init() {
         for (const [method, level] of [['error', 'error'], ['warn', 'warning'], ['info', 'info']]) {
@@ -283,14 +284,14 @@ class ErrorCollector {
         const timeStr = now.toLocaleTimeString('zh-CN', { hour12: false }) + 
                        '.' + String(now.getMilliseconds()).padStart(3, '0');
 
-        this.logs.push({
+        this.store.add({
             timestamp: timeStr,
             type: type,
             level: level,
             content: processedContent,
             location,
             rawText: checkStr
-        });
+        }, now);
 
         if (level === 'error') {
             const nowTs = Date.now();
@@ -300,21 +301,12 @@ class ErrorCollector {
             }
         }
 
-        this.trimToLimit();
         this.scheduleRefresh();
     }
 
-    trimToLimit() {
-        const excess = this.logs.length - this.maxLogs;
-        if (excess > 0) {
-            this.logs.splice(0, excess);
-            this.evicted += excess;
-        }
-    }
-
     setLimit(value) {
-        this.maxLogs = Math.min(10000, Math.max(100, Math.trunc(Number(value)) || 1000));
-        this.trimToLimit();
+        this.store.maxLogs = Math.min(10000, Math.max(100, Math.trunc(Number(value)) || 1000));
+        this.store.trim();
         this.scheduleRefresh();
     }
 
@@ -332,9 +324,7 @@ class ErrorCollector {
         if (!chosen.length) return;
         const scope = selection === null ? '全部日志' : '当前筛选结果';
         if (!window.confirm(`确定清除${scope}（${chosen.length} 条记录）？此操作不可撤销。`)) return;
-        const remove = new Set(chosen);
-        this.logs = this.logs.filter(log => !remove.has(log));
-        if (selection === null) this.evicted = 0;
+        this.store.clear(selection);
         this.scheduleRefresh();
     }
 
@@ -354,6 +344,8 @@ class ErrorCollector {
             return `<${arg.tagName.toLowerCase()} class="${arg.className}" id="${arg.id}">...`;
         }
         try {
+            if (['bigint','symbol','function','undefined'].includes(typeof arg)) return String(arg);
+            if (typeof arg === 'number' && !Number.isFinite(arg)) return String(arg);
             if (typeof arg !== 'object' || arg === null) return arg;
             const seen = new WeakSet();
             return JSON.parse(JSON.stringify(arg, (key, value) => {
@@ -371,7 +363,7 @@ class ErrorCollector {
     updateUI() {
         const widget = document.getElementById("error-log-display");
         if (widget) {
-            const count = this.logs.length;
+            const count = this.store.groups.size;
             if (count > 0) {
                 widget.style.color = "#ff4444";
                 widget.style.borderColor = "#ff4444";
@@ -408,6 +400,8 @@ class ErrorCollector {
                 contentStr = this._formatContentString(log.content);
             }
 
+            txt += `出现 ${log.count} 次 · 首次 ${log.firstSeen} · 最近 ${log.lastSeen}\n`;
+            if (log.sources.length) txt += `堆栈涉及：${log.sources.join('、')}\n`;
             txt += `[${time}] [${type}]\n${contentStr}\n----------------------------------------\n`;
         });
         return txt;
@@ -501,31 +495,17 @@ class ErrorLogViewer extends Application {
     }
 
     getFilteredLogs() {
-        return errorCollector.logs.filter(l => {
-            if (l.level !== this.activeTab) return false;
-            
-            if (this.searchQuery) {
-                const text = errorCollector._formatContentString(l.content);
-                
-                if (this.isRegexSearch) {
-                    try {
-                        // Regex search
-                        const re = new RegExp(this.searchQuery, 'i');
-                        if (!re.test(text)) return false;
-                        // Also check raw object dumps if needed, but text covers most
-                    } catch (e) {
-                         // Validating regex on input is better, but here we just fail softly
-                         // or treat as literal? Let's just return false (no match) for invalid Regex
-                        return false;
-                    }
-                } else {
-                    // Normal search
-                    if (!text.toLowerCase().includes(this.searchQuery.toLowerCase())) return false;
-                }
-            }
-            return true;
+        const query = this.searchQuery;
+        let regex;
+        if (query && this.isRegexSearch) {
+            try { regex = new RegExp(query, 'i'); } catch { return []; }
+        }
+        return errorCollector.logs.filter(log => {
+            if (log.level !== this.activeTab) return false;
+            if (!query) return true;
+            const text = [log.location, ...log.sources, errorCollector._formatContentString(log.content)].join('\n');
+            return regex ? regex.test(text) : text.toLowerCase().includes(query.toLowerCase());
         });
-
     }
 
     getData() {
@@ -546,10 +526,12 @@ class ErrorLogViewer extends Application {
                 type: l.type === 'console' ? 'Console' : (l.type === 'uncaught' ? 'Error' : l.type === 'foundry' ? 'Foundry' : 'Promise'),
                 rawType: l.level,
                 location: l.location,
+                count: l.count, firstSeen: l.firstSeen, lastSeen: l.lastSeen,
+                sources: l.sources.join('、'),
                 text: errorCollector._formatViewContent(l.content),
                 rawTextContent: l.rawText 
             })),
-            evicted: errorCollector.evicted,
+            evicted: errorCollector.store.evicted,
             counts: counts,
             totalCount: filteredLogs.length, 
             displayedCount: displayLogs.length,

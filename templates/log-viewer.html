@@ -61,11 +61,13 @@
                     <div class="log-entry {{this.rawType}}">
                         <div class="log-header">
                             <span class="log-timestamp">{{this.timestamp}}{{#if this.location}} · {{this.location}}{{/if}}</span>
+                            <span title="首次 {{this.firstSeen}} · 最近 {{this.lastSeen}}">×{{this.count}}</span>
                             <div class="log-tools-right">
                                 <i class="fas fa-eye-slash ignore-icon ignore-btn" title="屏蔽此项 (永久隐藏)" data-text="{{this.rawTextContent}}"></i>
                                 <span class="log-badge {{this.rawType}}">{{this.type}}</span>
                             </div>
                         </div>
+                        {{#if this.sources}}<small>堆栈涉及：{{this.sources}}</small>{{/if}}
                         <div class="log-body">{{{this.text}}}</div>
                     </div>
                     {{/each}}
