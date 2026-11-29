@@ -3,6 +3,7 @@ class ErrorCollector {
     constructor() {
         this.logs = [];
         this.ignoreRules = new Set();
+        this.compiledRules = new Map();
         // Store originals
         this.originalConsoleError = console.error;
         this.originalConsoleWarn = console.warn;
@@ -12,27 +13,18 @@ class ErrorCollector {
     }
 
     _init() {
-        // Hook console.error
-        console.error = (...args) => {
-            this.capture('console', args, 'error');
-            this.originalConsoleError.apply(console, args);
-        };
-
-        // Hook console.warn
-        console.warn = (...args) => {
-            this.capture('console', args, 'warning');
-            this.originalConsoleWarn.apply(console, args);
-        };
-
-        // Hook console.info
-        console.info = (...args) => {
-            this.capture('console', args, 'info');
-            this.originalConsoleInfo.apply(console, args);
-        };
+        for (const [method, level] of [['error', 'error'], ['warn', 'warning'], ['info', 'info']]) {
+            const original = console[method];
+            console[method] = (...args) => {
+                const result = original.apply(console, args);
+                this.safeCapture('console', args, level);
+                return result;
+            };
+        }
 
         // Hook uncaught exceptions
         window.addEventListener('error', (event) => {
-            this.capture('uncaught', {
+            this.safeCapture('uncaught', {
                 message: event.message,
                 source: event.filename,
                 lineno: event.lineno,
@@ -43,7 +35,7 @@ class ErrorCollector {
 
         // Hook unhandled promise rejections
         window.addEventListener('unhandledrejection', (event) => {
-            this.capture('promise', {
+            this.safeCapture('promise', {
                 reason: event.reason,
                 stack: event.reason ? event.reason.stack : null
             }, 'error');
@@ -52,10 +44,33 @@ class ErrorCollector {
         console.log("Error-Log | Collector Initialized");
     }
 
+    safeCapture(...args) {
+        if (this._capturing) return;
+        this._capturing = true;
+        try { return this.capture(...args); }
+        catch (error) {
+            if (!this._captureFailed) this.originalConsoleWarn.call(console, 'Error Log | 日志采集失败，原始控制台输出不受影响', error);
+            this._captureFailed = true;
+        } finally { this._capturing = false; }
+    }
+
+    registerRule(rule) {
+        if (typeof rule !== 'string' || !rule.length) return false;
+        if (rule.startsWith('regex:')) {
+            try { this.compiledRules.set(rule, new RegExp(rule.slice(6), 'i')); }
+            catch { return false; }
+        }
+        this.ignoreRules.add(rule);
+        return true;
+    }
+
     loadIgnoreRules() {
-        const saved = game.settings.get("Error-log", "ignoreRules");
-        this.ignoreRules = new Set(saved);
-        console.log(`Error-Log | Loaded ${this.ignoreRules.size} ignore rules`);
+        const saved = game.settings.get('Error-log', 'ignoreRules');
+        this.ignoreRules.clear();
+        this.compiledRules.clear();
+        let invalid = !Array.isArray(saved);
+        for (const rule of Array.isArray(saved) ? saved : []) if (!this.registerRule(rule)) invalid = true;
+        if (invalid) this.originalConsoleWarn.call(console, 'Error Log | 已跳过无效的屏蔽规则');
     }
 
     saveIgnoreRules() {
@@ -63,8 +78,7 @@ class ErrorCollector {
     }
 
     addIgnoreRule(pattern) {
-        if (!pattern) return;
-        this.ignoreRules.add(pattern);
+        if (!this.registerRule(pattern)) return;
         this.saveIgnoreRules();
         ui.notifications.info(`Error Log: "${pattern.substring(0, 30)}..." 已加入屏蔽列表`);
         // Refresh UI
@@ -73,6 +87,7 @@ class ErrorCollector {
     
     removeIgnoreRule(pattern) {
         if (this.ignoreRules.delete(pattern)) {
+            this.compiledRules.delete(pattern);
             this.saveIgnoreRules();
             if (this.viewer && this.viewer.rendered) this.viewer.render();
             return true;
@@ -81,6 +96,7 @@ class ErrorCollector {
     }
     
     resetIgnored() {
+        this.compiledRules.clear();
         this.ignoreRules.clear();
         this.saveIgnoreRules();
         ui.notifications.info("屏蔽列表已清空");
@@ -195,18 +211,8 @@ class ErrorCollector {
 
     isIgnored(contentStr) {
         for (const rule of this.ignoreRules) {
-            if (rule.startsWith("regex:")) {
-                try {
-                     const pattern = rule.substring(6);
-                     // Case-Insensitive matching
-                     const re = new RegExp(pattern, "i");
-                     if (re.test(contentStr)) return true;
-                } catch (e) {
-                    console.error("Error Log | Invalid Regex Rule:", rule);
-                }
-            } else {
-                if (contentStr.includes(rule)) return true;
-            }
+            const regex = this.compiledRules.get(rule);
+            if (regex ? regex.test(contentStr) : contentStr.includes(rule)) return true;
         }
         return false;
     }
