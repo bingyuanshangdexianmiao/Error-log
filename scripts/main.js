@@ -132,12 +132,9 @@ class ErrorCollector {
     manageIgnoreRules() {
         const html = `
         <div class="filter-add-container">
-            <button class="filter-mode-toggle" title="点击切换匹配模式">
-                <span class="mode-text"><i class="fas fa-font"></i> 普通</span>
-                <span class="mode-regex" style="display:none"><i class="fas fa-code"></i> 正则</span>
-            </button>
-            <input type="text" class="filter-add-input" placeholder="输入屏蔽内容..." />
-            <button class="filter-add-btn" title="添加"><i class="fas fa-plus"></i></button>
+            <button type="button" class="filter-mode-toggle" aria-pressed="false" title="使用正则表达式匹配">正则</button>
+            <input type="text" class="filter-add-input" aria-label="屏蔽内容" placeholder="输入屏蔽内容" />
+            <button type="button" class="filter-add-btn">添加</button>
         </div>
         <div class="filter-list"></div>`;
 
@@ -164,17 +161,8 @@ class ErrorCollector {
                 // Mode Toggle Logic
                 modeBtn.click(() => {
                     isRegexMode = !isRegexMode;
-                    if (isRegexMode) {
-                        modeBtn.addClass('active');
-                        modeBtn.find('.mode-text').hide();
-                        modeBtn.find('.mode-regex').show();
-                        input.attr('placeholder', '输入正则表达式...');
-                    } else {
-                        modeBtn.removeClass('active');
-                        modeBtn.find('.mode-text').show();
-                        modeBtn.find('.mode-regex').hide();
-                        input.attr('placeholder', '输入屏蔽内容...');
-                    }
+                    modeBtn.attr('aria-pressed', String(isRegexMode));
+                    input.attr('placeholder', isRegexMode ? '输入正则表达式' : '输入屏蔽内容');
                 });
 
                 addBtn.click(() => {
@@ -200,7 +188,7 @@ class ErrorCollector {
                 });
 
                 input.keyup(ev => {
-                    if (ev.key === "Enter") addBtn.click();
+                    if (ev.key === "Enter" && !ev.originalEvent?.isComposing) addBtn.click();
                 });
                 
                 container.on('click', '.filter-delete', (ev) => {
@@ -208,10 +196,11 @@ class ErrorCollector {
                     const rule = btn.attr('data-rule'); 
                     if (this.removeIgnoreRule(rule)) {
                         refreshList();
+                        input.trigger('focus');
                     }
                 });
             }
-        }, { classes: ["error-log-window"], width: 550, height: "auto" }).render(true);
+        }, { classes: ["error-log-window", "error-log-rules"], width: 550, height: "auto" }).render(true);
     }
 
     isIgnored(contentStr) {
@@ -234,7 +223,7 @@ class ErrorCollector {
         const toast = document.createElement("div");
         toast.id = "error-log-toast";
         setToastContent(toast, message);
-        toast.classList.add("fantasy-toast");
+        toast.setAttribute("role", "status");
         
         document.body.appendChild(toast);
         
@@ -298,7 +287,7 @@ class ErrorCollector {
         this._refreshTimer = setTimeout(() => {
             this._refreshTimer = null;
             this.updateUI();
-            if (this.viewer?.rendered) this.viewer.render();
+            if (this.viewer?.rendered && !this.viewer._composing) this.viewer.render();
         }, 200);
     }
 
@@ -347,15 +336,8 @@ class ErrorCollector {
         const widget = document.getElementById("error-log-display");
         if (widget) {
             const count = this.store.groups.size;
-            if (count > 0) {
-                widget.style.color = "#ff4444";
-                widget.style.borderColor = "#ff4444";
-                widget.innerHTML = `<i class="fas fa-bug"></i> <span style="position:absolute; top:-6px; right:-6px; background:#ff4444; color:black; border-radius:50%; width:16px; height:16px; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:bold; box-shadow: 0 2px 5px rgba(0,0,0,0.5);">${count > 99 ? '99+' : count}</span>`;
-            } else {
-                widget.style.color = "#44ff44";
-                widget.style.borderColor = "#444";
-                widget.innerHTML = `<i class="fas fa-bug"></i>`;
-            }
+            widget.querySelector('.log-counter').textContent = count ? (count > 99 ? '99+' : String(count)) : '';
+            widget.setAttribute('aria-label', `打开错误日志，当前 ${count} 条记录`);
         }
     }
 
@@ -444,15 +426,17 @@ class ErrorLogViewer extends Application {
             width: 900,
             height: 600,
             resizable: true,
+            scrollY: [".log-container"],
             classes: ["error-log-window"]
         });
     }
 
     getFilteredLogs() {
         const query = this.searchQuery;
+        this.invalidSearch = false;
         let regex;
         if (query && this.isRegexSearch) {
-            try { regex = new RegExp(query, 'i'); } catch { return []; }
+            try { regex = new RegExp(query, 'i'); } catch { this.invalidSearch = true; return []; }
         }
         return errorCollector.logs.filter(log => {
             if (log.level !== this.activeTab) return false;
@@ -472,7 +456,7 @@ class ErrorLogViewer extends Application {
         // Store filtered logs activeTab context
         
         const displayLimit = 100;
-        const displayLogs = filteredLogs.slice(-displayLimit); 
+        const displayLogs = filteredLogs.slice(-displayLimit).reverse();
 
         return {
             logs: displayLogs.map(l => ({
@@ -485,6 +469,7 @@ class ErrorLogViewer extends Application {
                 parts: logParts(l.content),
                 rawTextContent: l.rawText 
             })),
+            invalidSearch: this.invalidSearch,
             evicted: errorCollector.store.evicted,
             counts: counts,
             totalCount: filteredLogs.length, 
@@ -499,10 +484,25 @@ class ErrorLogViewer extends Application {
         };
     }
     
-    refreshLogsIfActive(level) {
-        if (this.rendered) {
-            this.render();
+    // Application V1 replaces the DOM on every live update. Restore only focus that
+    // was still inside this viewer at replacement time (never steal it from a dialog).
+    _replaceHTML(element, html, options) {
+        const active = document.activeElement;
+        const root = element[0];
+        const hadFocus = root?.querySelector('.error-log-layout')?.contains(active);
+        const result = super._replaceHTML(element, html, options);
+        if (!hadFocus) return result;
+        let next;
+        if (active.name) next = root.querySelector(`[name="${CSS.escape(active.name)}"]`);
+        else if (active.dataset.tab) next = root.querySelector(`[data-tab="${CSS.escape(active.dataset.tab)}"]`);
+        else if (active.matches('.source-copy, .ignore-btn')) {
+            const selector = active.matches('.source-copy') ? '.source-copy' : '.ignore-btn';
+            next = Array.from(root.querySelectorAll(selector)).find(el => el.textContent === active.textContent && el.dataset.text === active.dataset.text);
         }
+        next ??= root.querySelector('.log-container');
+        next?.focus({preventScroll: true});
+        if (active.name === 'search' && next?.type === 'search') next.setSelectionRange(active.selectionStart, active.selectionEnd);
+        return result;
     }
 
     activateListeners(html) {
@@ -570,26 +570,20 @@ class ErrorLogViewer extends Application {
         });
 
         const searchInput = html.find('input[name="search"]');
-        if (this._focusedSearch) {
-             const val = searchInput.val();
-             searchInput.focus();
-             searchInput[0].setSelectionRange(val.length, val.length);
-             this._focusedSearch = false;
-        }
-
+        searchInput.on('compositionstart', () => { this._composing = true; });
+        searchInput.on('compositionend', () => { this._composing = false; searchInput.trigger('input'); });
         searchInput.on('input', ev => {
             this.searchQuery = ev.target.value;
-            this._focusedSearch = true;
-            if (this._debounceTimer) clearTimeout(this._debounceTimer);
-            this._debounceTimer = setTimeout(() => this.render(), 200);
+            clearTimeout(this._debounceTimer);
+            if (!this._composing) this._debounceTimer = setTimeout(() => this.render(), 200);
         });
 
         // Copy Source Path on Click
-        html.find('.source-ref').click(ev => {
+        html.find('.source-copy').click(ev => {
             const path = ev.currentTarget.innerText;
             navigator.clipboard.writeText(path).then(() => {
                 ui.notifications.info("已复制源码位置");
-            });
+            }).catch(() => ui.notifications.warn("复制失败，请检查剪贴板权限"));
         });
     }
 }
@@ -642,34 +636,18 @@ Hooks.on('ready', () => {
     const savedPos = game.settings.get("Error-log", "iconPosition");
     const isLocked = game.settings.get("Error-log", "lockPosition");
 
-    const bugDiv = document.createElement('div');
-    bugDiv.id = "error-log-display";
-    
-    Object.assign(bugDiv.style, {
-        position: "fixed",
-        width: "32px",
-        height: "32px",
-        background: "rgba(0, 0, 0, 0.8)",
-        borderRadius: "4px",
-        border: "1px solid #333",
-        color: "#44ff44",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        cursor: isLocked ? "pointer" : "move",
-        zIndex: "100",
-        boxShadow: "0 0 5px rgba(0,0,0,0.5)",
-        fontSize: "16px",
-        userSelect: "none"
-    });
+    const bugDiv = document.createElement('button');
+    bugDiv.type = 'button';
+    bugDiv.id = 'error-log-display';
+    bugDiv.style.cursor = isLocked ? 'pointer' : 'move';
+    // Static, self-contained event-list icon; no log data is parsed as markup.
+    bugDiv.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M7 9l2.5 2.5L7 14m5 1h5"/></svg><span class="log-counter" aria-hidden="true"></span>';
+    bugDiv.title = '打开错误日志；右键清空，未锁定时可拖动';
 
     if (savedPos.top) bugDiv.style.top = savedPos.top;
     if (savedPos.left) bugDiv.style.left = savedPos.left;
     if (savedPos.bottom) bugDiv.style.bottom = savedPos.bottom;
     if (savedPos.right) bugDiv.style.right = savedPos.right;
-
-    bugDiv.innerHTML = '<i class="fas fa-bug"></i>';
-    bugDiv.title = "拖动移动 | 左键查看日志 | 右键清空";
 
     let isDragging = false;
     let hasMoved = false;
@@ -684,6 +662,7 @@ Hooks.on('ready', () => {
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
             hasMoved = true;
         }
+        if (!hasMoved) return;
 
         bugDiv.style.bottom = 'auto';
         bugDiv.style.right = 'auto';
@@ -704,20 +683,15 @@ Hooks.on('ready', () => {
                 left: bugDiv.style.left
             };
             await game.settings.set("Error-log", "iconPosition", newPos);
-        } else {
-            logViewer.render(true);
         }
     }
 
     bugDiv.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
-        if (game.settings.get("Error-log", "lockPosition")) {
-            logViewer.render(true);
-            return;
-        }
+        hasMoved = false;
+        if (game.settings.get("Error-log", "lockPosition")) return;
 
         isDragging = true;
-        hasMoved = false;
         
         startX = e.clientX;
         startY = e.clientY;
@@ -732,8 +706,12 @@ Hooks.on('ready', () => {
         e.preventDefault();
     });
     
+    bugDiv.addEventListener('click', e => {
+        if (!e.detail || !hasMoved) logViewer.render(true);
+        hasMoved = false;
+    });
     bugDiv.addEventListener('contextmenu', (e) => {
-        if (isDragging || hasMoved) return; 
+        if (isDragging) return;
         e.preventDefault();
         errorCollector.clearLogs();
     });

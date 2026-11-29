@@ -40,7 +40,8 @@ export function populateRuleList(container, rules) {
         label.title = display;
         if (isRegex) label.append(make('span', 'filter-type-badge', 'REGEX'));
         label.append(doc.createTextNode(display));
-        const remove = make('span', 'filter-delete');
+        const remove = make('button', 'filter-delete');
+        remove.type = 'button';
         remove.dataset.rule = rule;
         remove.append(make('i', 'fas fa-trash'), doc.createTextNode(' 删除'));
         row.append(label, remove);
