@@ -1,6 +1,7 @@
 import { LogStore } from './log-store.mjs';
 
 import { openShareReport } from './share-report.mjs';
+import { addSceneTools, addSettingsButton } from './ui-entries.mjs';
 
 class ErrorCollector {
     constructor() {
@@ -717,7 +718,7 @@ Hooks.on('ready', () => {
     if (savedPos.right) bugDiv.style.right = savedPos.right;
 
     bugDiv.innerHTML = '<i class="fas fa-bug"></i>';
-    bugDiv.title = "Drag to Move | Left-Click: Export | Right-Click: Clear";
+    bugDiv.title = "拖动移动 | 左键查看日志 | 右键清空";
 
     let isDragging = false;
     let hasMoved = false;
@@ -790,57 +791,11 @@ Hooks.on('ready', () => {
     errorCollector.updateUI();
 });
 
-Hooks.on('getSceneControlButtons', (controls) => {
-    controls.push({
-        name: "error-log",
-        title: "Error Log",
-        icon: "fas fa-bug",
-        visible: game.user.isGM,
-        layer: "controls",
-        tools: [
-            {
-                name: "export",
-                title: "View/Export Error Log",
-                icon: "fas fa-file-code",
-                onClick: () => {
-                    logViewer.render(true);
-                },
-                button: true
-            },
-            {
-                name: "clear",
-                title: "Clear Log",
-                icon: "fas fa-trash",
-                onClick: () => {
-                    errorCollector.clearLogs();
-                },
-                button: true
-            }
-        ]
-    });
+const openViewer = () => logViewer.render(true);
+Hooks.on('getSceneControlButtons', controls => {
+    addSceneTools(controls, game.user.isGM, openViewer, () => errorCollector.clearLogs());
 });
-
-Hooks.on('renderSettings', (app, html) => {
-    const div = document.createElement("div");
-    div.style.margin = "10px 0";
-    
-    const button = document.createElement("button");
-    button.type = "button";
-    button.innerHTML = `<i class="fas fa-bug"></i> View Error Log`;
-    button.onclick = () => {
-        logViewer.render(true);
-    };
-    
-    div.appendChild(button);
-
-    const settingsList = html.find("#settings-game");
-    
-    if (settingsList.length > 0) {
-        settingsList.prepend(div);
-    } else {
-        html.append(div);
-    }
-});
+Hooks.on('renderSettings', (_app, html) => addSettingsButton(html, openViewer));
 
 window.ErrorLog = errorCollector;
 
