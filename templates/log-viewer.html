@@ -60,7 +60,7 @@
                     {{#each logs}}
                     <div class="log-entry {{this.rawType}}">
                         <div class="log-header">
-                            <span class="log-timestamp">{{this.timestamp}}</span>
+                            <span class="log-timestamp">{{this.timestamp}}{{#if this.location}} · {{this.location}}{{/if}}</span>
                             <div class="log-tools-right">
                                 <i class="fas fa-eye-slash ignore-icon ignore-btn" title="屏蔽此项 (永久隐藏)" data-text="{{this.rawTextContent}}"></i>
                                 <span class="log-badge {{this.rawType}}">{{this.type}}</span>

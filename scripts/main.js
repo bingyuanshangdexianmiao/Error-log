@@ -11,6 +11,7 @@ class ErrorCollector {
         this.originalConsoleWarn = console.warn;
         this.originalConsoleInfo = console.info;
         this._lastToast = 0;
+        this.pendingConsoleErrors = new WeakMap();
         this._init();
     }
 
@@ -19,10 +20,28 @@ class ErrorCollector {
             const original = console[method];
             console[method] = (...args) => {
                 const result = original.apply(console, args);
-                this.safeCapture('console', args, level);
+                // Hooks.onError writes this same Error to console immediately before emitting its hook.
+                if (args.length === 1 && args[0] instanceof Error) {
+                    const error = args[0];
+                    const pending = {level, paired: false};
+                    this.pendingConsoleErrors.set(error, pending);
+                    queueMicrotask(() => {
+                        if (this.pendingConsoleErrors.get(error) === pending) this.pendingConsoleErrors.delete(error);
+                        if (!pending.paired) this.safeCapture('console', args, level);
+                    });
+                } else this.safeCapture('console', args, level);
                 return result;
             };
         }
+
+        Hooks.on('error', (location, error) => {
+            const pending = this.pendingConsoleErrors.get(error);
+            if (pending) {
+                pending.paired = true;
+                this.pendingConsoleErrors.delete(error);
+            }
+            this.safeCapture('foundry', [error], pending?.level ?? 'error', String(location));
+        });
 
         // Hook uncaught exceptions
         window.addEventListener('error', (event) => {
@@ -241,7 +260,7 @@ class ErrorCollector {
         }, 3000);
     }
 
-    capture(type, content, level = 'error') {
+    capture(type, content, level = 'error', location = '') {
         let processedContent = content;
         
         if (Array.isArray(content)) {
@@ -269,6 +288,7 @@ class ErrorCollector {
             type: type,
             level: level,
             content: processedContent,
+            location,
             rawText: checkStr
         });
 
@@ -378,7 +398,7 @@ class ErrorCollector {
         let txt = `Foundry VTT: ${game.version}\nSystem: ${game.system.id} ${game.system.version}\n\n`;
         const list = logs || this.logs;
         list.forEach(log => {
-            const type = log.type.toUpperCase();
+            const type = log.type.toUpperCase() + (log.location ? ` · ${log.location}` : "");
             const time = log.timestamp;
             let contentStr = '';
             
@@ -523,8 +543,9 @@ class ErrorLogViewer extends Application {
         return {
             logs: displayLogs.map(l => ({
                 timestamp: l.timestamp.includes('T') ? l.timestamp.split('T')[1].replace('Z', '') : l.timestamp,
-                type: l.type === 'console' ? 'Console' : (l.type === 'uncaught' ? 'Error' : 'Promise'),
+                type: l.type === 'console' ? 'Console' : (l.type === 'uncaught' ? 'Error' : l.type === 'foundry' ? 'Foundry' : 'Promise'),
                 rawType: l.level,
+                location: l.location,
                 text: errorCollector._formatViewContent(l.content),
                 rawTextContent: l.rawText 
             })),
