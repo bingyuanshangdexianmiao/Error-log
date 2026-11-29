@@ -2,6 +2,8 @@
 class ErrorCollector {
     constructor() {
         this.logs = [];
+        this.maxLogs = 1000;
+        this.evicted = 0;
         this.ignoreRules = new Set();
         this.compiledRules = new Map();
         // Store originals
@@ -278,11 +280,31 @@ class ErrorCollector {
             }
         }
 
-        this.updateUI();
-        
-        if (this.viewer && this.viewer.rendered) {
-            this.viewer.refreshLogsIfActive(level);
+        this.trimToLimit();
+        this.scheduleRefresh();
+    }
+
+    trimToLimit() {
+        const excess = this.logs.length - this.maxLogs;
+        if (excess > 0) {
+            this.logs.splice(0, excess);
+            this.evicted += excess;
         }
+    }
+
+    setLimit(value) {
+        this.maxLogs = Math.min(10000, Math.max(100, Math.trunc(Number(value)) || 1000));
+        this.trimToLimit();
+        this.scheduleRefresh();
+    }
+
+    scheduleRefresh() {
+        if (this._refreshTimer != null) return;
+        this._refreshTimer = setTimeout(() => {
+            this._refreshTimer = null;
+            this.updateUI();
+            if (this.viewer?.rendered) this.viewer.render();
+        }, 200);
     }
 
     setViewer(viewer) {
@@ -490,6 +512,7 @@ class ErrorLogViewer extends Application {
                 text: errorCollector._formatViewContent(l.content),
                 rawTextContent: l.rawText 
             })),
+            evicted: errorCollector.evicted,
             counts: counts,
             totalCount: filteredLogs.length, 
             displayedCount: displayLogs.length,
@@ -643,6 +666,12 @@ Hooks.on('init', () => {
         default: [] 
     });
     
+    game.settings.register('Error-log', 'maxLogs', {
+        name: '最多保留的日志记录', hint: '达到上限时淘汰最旧的记录。', scope: 'client', config: true,
+        type: Number, default: 1000, range: {min: 100, max: 10000, step: 100},
+        onChange: value => errorCollector.setLimit(value)
+    });
+    errorCollector.setLimit(game.settings.get('Error-log', 'maxLogs'));
     errorCollector.loadIgnoreRules();
 });
 

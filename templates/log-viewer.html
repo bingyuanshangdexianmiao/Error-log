@@ -47,6 +47,7 @@
             </header>
 
             <div class="log-info-bar">
+                {{#if evicted}}<span>超出保留上限，已淘汰 {{evicted}} 条旧记录 · </span>{{/if}}
                 {{#if isLimited}}
                     <span class="limit-warning"><i class="fas fa-filter"></i> 仅显示最近 {{displayedCount}} 条 / 共 {{totalCount}} 条</span>
                 {{else}}
