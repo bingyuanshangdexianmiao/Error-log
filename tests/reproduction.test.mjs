@@ -24,6 +24,7 @@ test('复现报告统计标记后新增次数，不按时间戳/标签/搜索筛
     assert.equal(report.summary.totalCount, 3); assert.equal(report.summary.groupCount, 2);
     const [repeat] = report.logs;
     assert.equal(repeat.count, 2); assert.equal(repeat.firstSeen, at(10).toISOString()); assert.equal(repeat.lastSeen, at(20).toISOString());
+    assert.deepEqual(report.timeline.entries.map(({elapsedMs,summary,count}) => [elapsedMs,summary,count]), [[0,'repeat',2],[20,'[已脱敏]',1]]);
     assert.equal(store.logs.find(log=>log.content==='repeat').count, 5);
     store.startReproduction(at(50)); assert.deepEqual(store.reproductionSnapshot().logs, []);
     assert.equal(store.logs.length, 3);
@@ -40,8 +41,24 @@ test('淘汰/筛选清理后只保留丢失次数；同组重新出现不会复�
     const {logs,lostCount} = store.reproductionSnapshot();
     assert.equal(lostCount, 3);
     assert.deepEqual(logs.map(({content,count})=>[content,count]), [['D',1],['A',1]]);
+    const report = JSON.parse(shareReportText({scope:{kind:'reproduction',startedAt:at(3).toISOString(),lostCount},logs}));
+    assert.deepEqual(report.timeline.entries.map(e=>[e.summary,e.count,e.elapsedMs]), [['D',1,4],['A',1,5]]);
+    assert.equal(report.scope.lostCount,3);
     store.startReproduction(at(9)); assert.equal(store.reproductionSnapshot().lostCount, 0);
     store.clear(null); assert.equal(store.reproductionSnapshot(), null); assert.equal(store.logs.length, 0);
+});
+
+test('顺序卡只排列保留的异常；同毫秒跨过第三组仍标并列；无可靠时间则不猜', () => {
+    const scope = {kind:'reproduction',startedAt:at(10).toISOString(),lostCount:3};
+    const row = (content, ms, level='warning') => ({level,content,count:2,firstSeen:ms == null ? undefined : at(ms).toISOString()});
+    const logs = [row('info',10,'info'),row('later',50),row('tie A',20),row('tie B',20),row('tie C',20),row('first',11),row('missing',null),row('clock skew',9)];
+    const make = (logs, s=scope) => JSON.parse(shareReportText({scope:s,logs}));
+    const report = make(logs);
+    assert.deepEqual(report.timeline.entries.map(e=>[e.summary,e.elapsedMs,e.sameTimeGroups]), [['first',1,1],['tie A',10,3],['tie B',10,3]]);
+    assert.equal(report.timeline.unplacedGroups,2); assert.equal(report.scope.lostCount,3);
+    assert.equal(make(logs, {}).timeline,undefined);
+    assert.deepEqual(make([]).timeline.entries,[]);
+    assert.equal(make([row('first',10)],{kind:'reproduction'}).timeline.entries[0].elapsedMs,null);
 });
 
 test('查看器点击标记 → 重做 → 预览并下载对应 JSON', async t => {
@@ -53,7 +70,7 @@ test('查看器点击标记 → 重做 → 预览并下载对应 JSON', async t 
     };
     class Element {
         constructor(tag) { this.tag = tag; this.handlers = {}; nodes.push(this); }
-        append() {} setAttribute() {} showModal() {}
+        append() {} replaceChildren(...children) { this.children = children; } setAttribute() {} showModal() {}
         addEventListener(name, cb) { this.handlers[name] = cb; }
         click() { this.handlers.click?.(); }
     }
@@ -70,12 +87,15 @@ test('查看器点击标记 → 重做 → 预览并下载对应 JSON', async t 
     const {viewer, store} = window.ErrorLog;
     viewer.activateListeners({find: key => ({click: cb=>clicks.set(key, cb), on() {}})});
     const click = name => clicks.get(`button[name="${name}"]`)();
-    add(store, 'issue', 1); click('start-reproduction'); add(store, 'issue', 2);
+    add(store, 'issue', 1); click('start-reproduction');
+    add(store, 'issue', Date.parse(store.marker.startedAt) + 2);
     click('start-reproduction'); // confirmation declined: keep original delta
     viewer.searchQuery = 'no-match'; viewer.activeTab = 'warning';
     click('reproduction-report');
     const preview = nodes.find(n=>n.tag==='textarea');
     assert.equal(JSON.parse(preview.value).logs[0].count, 1);
+    assert.ok(nodes.some(n => n.tag === 'li' && n.textContent.includes('+2 ms') && n.textContent.includes('issue')));
+    assert.ok(nodes.some(n => n.tag === 'p' && n.textContent.includes('不代表因果关系')));
     add(store, 'later', 3); nodes.find(n=>n.tag==='button').click();
     assert.equal(await blob.text(), preview.value);
     assert.equal(nodes.at(-1).download, 'error-log-reproduction.json');

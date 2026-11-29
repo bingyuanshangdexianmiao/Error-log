@@ -3,7 +3,8 @@ import { captureSnapshot, captureLocation, isErrorValue, readField, rejectionSta
 
 import { openShareReport } from './share-report.mjs';
 import { shareContext } from './share-context.mjs';
-import { formatLogItem, logParts, populateRuleList, setToastContent } from './safe-display.mjs';
+import { formatLogItem, populateRuleList, setToastContent } from './safe-display.mjs';
+import { findLogMatch, readingView } from './log-reading.mjs';
 import { addSceneTools, addSettingsButton } from './ui-entries.mjs';
 
 class ErrorCollector {
@@ -388,7 +389,11 @@ class ErrorLogViewer extends Application {
         super(options);
         this.activeTab = 'error'; 
         this.searchQuery = '';
-        this.isRegexSearch = false; // Toggle state
+        this.isRegexSearch = false;
+        this._rowIds = new WeakMap();
+        this._nextRowId = 0;
+        this._expanded = new WeakSet();
+        this._visibleRows = new Map();
     }
 
     static get defaultOptions() {
@@ -406,7 +411,7 @@ class ErrorLogViewer extends Application {
 
     getFilteredLogs(logs = errorCollector.logs) {
         const query = this.searchQuery;
-        // Repeat occurrences update counts/times only. Keep one boolean per live
+        // Repeat occurrences update counts/times only. Keep a match offset per live
         // group for the current query, not a second serialized copy of its content.
         if (this._cachedQuery !== query || this._cachedRegex !== this.isRegexSearch) {
             this._cachedQuery = query;
@@ -414,17 +419,16 @@ class ErrorLogViewer extends Application {
             this._matches = new WeakMap();
         }
         this.invalidSearch = false;
-        let regex;
-        if (query && this.isRegexSearch) {
-            try { regex = new RegExp(query, 'i'); } catch { this.invalidSearch = true; return []; }
+        let matcher;
+        if (query) {
+            try { matcher = new RegExp(this.isRegexSearch ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); }
+            catch { this.invalidSearch = true; return []; }
         }
-        const needle = !regex && query.toLowerCase();
         return logs.filter(log => {
             if (log.level !== this.activeTab) return false;
             if (!query) return true;
             if (!this._matches.has(log)) {
-                const text = [log.location, ...log.sources, log.category, log.summary, errorCollector._formatContentString(log.content)].join('\n');
-                this._matches.set(log, regex ? regex.test(text) : text.toLowerCase().includes(needle));
+                this._matches.set(log, findLogMatch(log, matcher));
             }
             return this._matches.get(log);
         });
@@ -442,6 +446,11 @@ class ErrorLogViewer extends Application {
         const displayLimit = 100;
         const displayLogs = filteredLogs.slice(-displayLimit).reverse();
 
+        this._visibleRows.clear();
+        for (const log of displayLogs) {
+            if (!this._rowIds.has(log)) this._rowIds.set(log, String(++this._nextRowId));
+            this._visibleRows.set(this._rowIds.get(log), new WeakRef(log));
+        }
         return {
             logs: displayLogs.map(l => ({
                 timestamp: l.timestamp.includes('T') ? l.timestamp.split('T')[1].replace('Z', '') : l.timestamp,
@@ -452,7 +461,8 @@ class ErrorLogViewer extends Application {
                 location: l.location,
                 count: l.count, isMulti: l.count > 1, firstSeen: l.firstSeen, lastSeen: l.lastSeen,
                 sources: l.sources.join('、'),
-                parts: logParts(l.content),
+                ...readingView(l, this.searchQuery && this._matches.get(l)),
+                rowId: this._rowIds.get(l), expanded: this._expanded.has(l),
                 rawTextContent: l.rawText 
             })),
             reproductionTime: errorCollector.store.marker && new Date(errorCollector.store.marker.startedAt).toLocaleTimeString('zh-CN', {hour12: false}),
@@ -477,14 +487,17 @@ class ErrorLogViewer extends Application {
         const active = document.activeElement;
         const root = element[0];
         const hadFocus = root?.querySelector('.error-log-layout')?.contains(active);
+        const oldRow = hadFocus && active.closest('[data-row-id]');
         const result = super._replaceHTML(element, html, options);
         if (!hadFocus) return result;
         let next;
         if (active.name) next = root.querySelector(`[name="${CSS.escape(active.name)}"]`);
         else if (active.dataset.tab) next = root.querySelector(`[data-tab="${CSS.escape(active.dataset.tab)}"]`);
-        else if (active.matches('.source-copy, .ignore-btn')) {
-            const selector = active.matches('.source-copy') ? '.source-copy' : '.ignore-btn';
-            next = Array.from(root.querySelectorAll(selector)).find(el => el.textContent === active.textContent && el.dataset.text === active.dataset.text);
+        else if (oldRow) {
+            const row = root.querySelector(`[data-row-id="${CSS.escape(oldRow.dataset.rowId)}"]`);
+            if (active.matches('.log-disclosure')) next = row?.querySelector('.log-disclosure');
+            else if (active.matches('.ignore-btn')) next = row?.querySelector('.ignore-btn');
+            else if (active.matches('.source-copy')) next = Array.from(row?.querySelectorAll('.source-copy') ?? []).find(el => el.textContent === active.textContent);
         }
         next ??= root.querySelector('.log-container');
         next?.focus({preventScroll: true});
@@ -570,6 +583,20 @@ class ErrorLogViewer extends Application {
             this.searchQuery = ev.target.value;
             clearTimeout(this._debounceTimer);
             if (!this._composing) this._debounceTimer = setTimeout(() => this.render(), 200);
+        });
+
+        html.find('.log-disclosure').click(ev => {
+            const button = ev.currentTarget;
+            const row = button.closest('[data-row-id]');
+            const group = this._visibleRows.get(row.dataset.rowId)?.deref();
+            if (!group) return;
+            const expanded = !this._expanded.has(group);
+            if (expanded) this._expanded.add(group); else this._expanded.delete(group);
+            button.setAttribute('aria-expanded', String(expanded));
+            button.textContent = `${expanded ? '收起' : '展开'}原文（${button.dataset.lines} 行）`;
+            row.querySelector('.log-body').hidden = !expanded;
+            const hint = row.querySelector('.log-match');
+            if (hint) hint.hidden = expanded;
         });
 
         // Copy Source Path on Click

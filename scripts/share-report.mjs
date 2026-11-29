@@ -2,6 +2,7 @@ import {REPORT_VERSION, reportEnvironment} from './report-environment.mjs';
 
 // Standalone: no Foundry globals, network requests, storage, or clipboard writes.
 import { classifyLog } from './log-classification.mjs';
+import { reproductionTimeline } from './reproduction-timeline.mjs';
 const OMIT = '[已脱敏]';
 const secretKey = /password|passwd|pwd|token|secret|authorization|credential|cookie|session|apikey|accesskey|privatekey|bearer|email|username|userid|worldid|headers|querystring/i;
 const locationKey = /path|url|uri$|href|filename|directory|hostname|address/i;
@@ -110,6 +111,7 @@ function buildShareReport(snapshot, { includeInactive = false, includeStack = fa
         modules: modules.filter(m => includeInactive || m.active).map(({ id, version, active }) => scrub({ id, version, active }, false)),
         logs: reportLogs
     };
+    if (report.scope.kind === 'reproduction') report.timeline = reproductionTimeline(report);
     if (!includeClient) {
         delete report.client;
         delete report.environmentConfidence.client;
@@ -161,10 +163,26 @@ export function openShareReport(snapshot) {
     preview.setAttribute('aria-label', '将下载的 JSON 全文');
     preview.className = 'error-log-share-preview';
     const overview = el('p');
+    const timelineCard = reproduction ? el('section') : null;
+    if (timelineCard) dialog.append(timelineCard);
     const update = () => {
         const report = buildShareReport(stableSnapshot, { includeInactive: inactive.checked, includeStack: stack.checked, includeClient: client.checked });
         const leading = report.categories.slice(0, 3).map(c => `${c.category}（${c.groupCount} 组，${c.occurrences} 次）`);
         overview.textContent = leading.length ? `常见类别：${leading.join('；')}` : '本次报告范围内没有日志。';
+        if (timelineCard) {
+            const {entries, unplacedGroups} = report.timeline;
+            const items = el('ul');
+            for (const entry of entries) {
+                const time = entry.elapsedMs === null ? entry.firstSeen : `+${entry.elapsedMs} ms`;
+                const tie = entry.sameTimeGroups > 1 ? `（同毫秒共 ${entry.sameTimeGroups} 组，并列）` : '';
+                items.append(el('li', `${time}${tie} · ${entry.level === 'error' ? '错误' : '警告'} · ${entry.summary} · 本次 ${entry.count ?? '未知'} 次`));
+            }
+            const details = [el('h3', '最早出现的错误或警告（最多 3 组）'),
+                el('p', '仅按保留记录在本次复现中首次出现的时间排列，不代表因果关系。'),
+                entries.length ? items : el('p', '没有可排列的错误或警告。')];
+            if (unplacedGroups) details.push(el('p', `${unplacedGroups} 组首次时间缺失或不可靠，未参与排序。`));
+            timelineCard.replaceChildren(...details);
+        }
         preview.value = JSON.stringify(report, null, 2);
     };
     inactive.addEventListener('change', update);

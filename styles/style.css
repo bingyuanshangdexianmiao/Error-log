@@ -475,6 +475,22 @@ dialog.error-log-share :focus-visible,
     cursor: text;
 }
 
+.error-log-layout .log-disclosure {
+    margin-top: 4px;
+    min-height: 22px;
+    font-size: 11.5px;
+}
+
+.error-log-layout .log-match {
+    margin-top: 4px;
+    color: var(--el-muted);
+    font: 12px/1.45 var(--el-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.error-log-layout :is(.log-body, .log-match)[hidden] { display: none; }
+
 .error-log-layout .log-sources {
     margin-top: 4px;
     font-size: 11.5px;
@@ -799,6 +815,10 @@ dialog.error-log-share p {
     margin: 5px 0 10px;
     color: var(--el-muted);
     font-size: 12.5px;
+}
+
+dialog.error-log-share section li {
+    overflow-wrap: anywhere;
 }
 
 dialog.error-log-share .share-options {

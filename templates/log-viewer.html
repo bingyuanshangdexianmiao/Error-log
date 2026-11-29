@@ -56,7 +56,7 @@
 
     <div class="log-container" tabindex="0" role="region" aria-label="日志记录">
         {{#each logs}}
-        <article class="log-entry" data-level="{{this.rawType}}">
+        <article class="log-entry" data-row-id="{{this.rowId}}" data-level="{{this.rawType}}">
             <div class="log-header">
                 <time class="log-time">{{this.timestamp}}</time>
                 <span class="log-badge">{{this.type}}</span>
@@ -64,8 +64,12 @@
                 <span class="log-repeat {{#if this.isMulti}}is-multi{{/if}}" title="首次 {{this.firstSeen}} · 最近 {{this.lastSeen}}">×{{this.count}}</span>
                 <button type="button" class="ignore-btn" title="屏蔽后续相同消息" data-text="{{this.rawTextContent}}">屏蔽</button>
             </div>
-            <div class="log-overview"><span class="log-category" title="根据消息文本预分类，不代表故障归因">{{this.category}}</span><span class="log-summary" aria-label="摘要">{{this.summary}}</span></div>
-            <div class="log-body" aria-label="原文">{{#each this.parts}}{{#if source}}<button type="button" class="source-copy" title="点击复制源码位置"><span class="source-ref">{{text}}</span></button>{{else}}{{text}}{{/if}}{{/each}}</div>
+            <div class="log-overview"><span class="log-category" title="根据消息文本预分类，不代表故障归因">{{this.category}}</span>{{#unless this.same}}<span class="log-summary" aria-label="摘要">{{this.summary}}</span>{{/unless}}</div>
+            {{#if this.fold}}
+            <button type="button" class="log-disclosure" data-lines="{{this.lines}}" aria-expanded="{{this.expanded}}" aria-controls="error-log-body-{{this.rowId}}">{{#if this.expanded}}收起{{else}}展开{{/if}}原文（{{this.lines}} 行）</button>
+            {{#if this.hint}}<div class="log-match" {{#if this.expanded}}hidden{{/if}}>{{this.hint}}</div>{{/if}}
+            {{/if}}
+            <div id="error-log-body-{{this.rowId}}" class="log-body" aria-label="原文" {{#if this.fold}}{{#unless this.expanded}}hidden{{/unless}}{{/if}}>{{#each this.parts}}{{#if source}}<button type="button" class="source-copy" title="点击复制源码位置"><span class="source-ref">{{text}}</span></button>{{else}}{{text}}{{/if}}{{/each}}</div>
             {{#if this.sources}}<div class="log-sources">涉及：<span>{{this.sources}}</span></div>{{/if}}
         </article>
         {{else}}
