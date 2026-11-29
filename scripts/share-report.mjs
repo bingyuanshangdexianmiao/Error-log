@@ -3,6 +3,7 @@ import {REPORT_VERSION, reportEnvironment} from './report-environment.mjs';
 // Standalone: no Foundry globals, network requests, storage, or clipboard writes.
 import { classifyLog } from './log-classification.mjs';
 import { reproductionTimeline } from './reproduction-timeline.mjs';
+import { containsIpAddress } from './ip-redaction.mjs';
 const OMIT = '[已脱敏]';
 const secretKey = /password|passwd|pwd|token|secret|authorization|credential|cookie|session|apikey|accesskey|privatekey|bearer|email|username|userid|worldid|headers|querystring/i;
 const locationKey = /path|url|uri$|href|filename|directory|hostname|address/i;
@@ -19,7 +20,7 @@ function scrubString(value, includeStack) {
     const clean = [];
     for (const line of lines) {
         if (!includeStack && frameText.test(line)) continue;
-        if (locationText.test(line) || secretText.test(line)) {
+        if (locationText.test(line) || secretText.test(line) || containsIpAddress(line)) {
             const pos = includeStack && frameText.test(line) && line.match(/:(\d{1,8}):(\d{1,8})\)?\s*$/);
             clean.push(pos ? `    at ${OMIT}:${pos[1]}:${pos[2]}` : OMIT);
         } else clean.push(line);
@@ -27,13 +28,23 @@ function scrubString(value, includeStack) {
     return clean.join('\n');
 }
 
-function scrub(value, includeStack, depth = 0, seen = new WeakSet()) {
+function scrub(value, includeStack, depth = 0, seen = new WeakSet(), allowUnredacted = false) {
     if (typeof value === 'string') {
+        if (allowUnredacted && includeStack) return value;
         // Structured data may itself have been logged as JSON text.
         if (depth < 12 && /^[\s]*[\[{]/.test(value)) {
             let decoded;
             try { decoded = JSON.parse(value); } catch { /* ordinary text */ }
-            if (decoded && typeof decoded === 'object') return scrub(decoded, includeStack, depth + 1, seen);
+            if (decoded && typeof decoded === 'object') {
+                const clean = scrub(decoded, includeStack, depth + 1, seen, allowUnredacted);
+                if (!allowUnredacted) return clean;
+                // Keep JSON logged as text a string, even when stripping embedded stacks.
+                return JSON.stringify(clean) === JSON.stringify(decoded) ? value : JSON.stringify(clean);
+            }
+        }
+        if (allowUnredacted) {
+            if (includeStack || !value.split(/\r\n?|\n/).some(line => frameText.test(line))) return value;
+            return value.split(/\r\n?|\n/).filter(line => !frameText.test(line)).join('\n');
         }
         return scrubString(value, includeStack);
     }
@@ -41,13 +52,13 @@ function scrub(value, includeStack, depth = 0, seen = new WeakSet()) {
     if (typeof value !== 'object' || depth >= 12 || seen.has(value)) return '[已省略]';
     seen.add(value);
     try {
-        if (Array.isArray(value)) return value.map(v => scrub(v, includeStack, depth + 1, seen));
+        if (Array.isArray(value)) return value.map(v => scrub(v, includeStack, depth + 1, seen, allowUnredacted));
         const result = Object.create(null);
         for (const [key, v] of Object.entries(value)) {
             const normal = key.replace(/[^a-z0-9]/gi, '');
-            if ((!includeStack && stackKey.test(normal)) || /^raw(?:text|content)/i.test(normal)) continue;
-            const safeKey = scrubString(key, false);
-            result[safeKey] = secretKey.test(normal) || locationKey.test(normal) ? OMIT : scrub(v, includeStack, depth + 1, seen);
+            if ((!includeStack && stackKey.test(normal)) || (!allowUnredacted && /^raw(?:text|content)/i.test(normal))) continue;
+            const safeKey = allowUnredacted ? key : scrubString(key, false);
+            result[safeKey] = !allowUnredacted && (secretKey.test(normal) || locationKey.test(normal)) ? OMIT : scrub(v, includeStack, depth + 1, seen, allowUnredacted);
         }
         return result;
     } finally { seen.delete(value); }
@@ -89,14 +100,14 @@ function snapshotMeta(snapshot) {
     };
 }
 
-function buildShareReport(snapshot, { includeInactive = false, includeStack = false, includeClient = true } = {}) {
+function buildShareReport(snapshot, { includeInactive = false, includeStack = false, includeClient = true, allowUnredacted = false } = {}) {
     const { modules = [], logs = [] } = snapshot;
-    // Never copy a locally extracted headline: it may come from a private field
-    // or a stack that the user chose not to share. Classify the scrubbed copy.
+    // Classify only what will be shared, never a locally cached headline.
+    const disclose = allowUnredacted === true;
     const categories = new Map();
     const reportLogs = logs.map(log => {
         const fields = Object.fromEntries(logFields.filter(key => Object.hasOwn(log, key)).map(key => [key, log[key]]));
-        const clean = scrub(fields, includeStack);
+        const clean = scrub(fields, includeStack, 0, new WeakSet(), disclose);
         const {category, summary} = classifyLog(clean);
         const bucket = categories.get(category) ?? {category, groupCount: 0, occurrences: 0};
         bucket.groupCount++;
@@ -106,6 +117,7 @@ function buildShareReport(snapshot, { includeInactive = false, includeStack = fa
     });
     const report = {
         ...snapshotMeta(snapshot),
+        logValues: disclose ? 'unredacted' : 'redacted',
         categories: [...categories.values()].sort((a,b) => b.occurrences - a.occurrences),
         ...reportEnvironment(snapshot),
         modules: modules.filter(m => includeInactive || m.active).map(({ id, version, active }) => scrub({ id, version, active }, false)),
@@ -155,9 +167,14 @@ export function openShareReport(snapshot) {
     }
     dialog.append(el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'), options);
     const inactive = checkbox('包含未启用模组');
-    const stack = checkbox('包含脱敏后的堆栈');
+    const stack = checkbox('包含堆栈（同样遵循脱敏选项）');
     const client = checkbox('包含浏览器和操作系统信息（版本为浏览器声明值）');
     client.checked = true;
+    const raw = checkbox('允许此次报告包含未脱敏的日志值');
+    raw.checked = false;
+    const warning = el('p', '警告：此次预览和下载可能包含真实 IP、网址、路径、令牌或个人信息。请逐项检查，仅交给可信接收者。');
+    warning.setAttribute('role', 'alert');
+    dialog.append(warning);
     const preview = el('textarea');
     preview.readOnly = true;
     preview.setAttribute('aria-label', '将下载的 JSON 全文');
@@ -166,7 +183,8 @@ export function openShareReport(snapshot) {
     const timelineCard = reproduction ? el('section') : null;
     if (timelineCard) dialog.append(timelineCard);
     const update = () => {
-        const report = buildShareReport(stableSnapshot, { includeInactive: inactive.checked, includeStack: stack.checked, includeClient: client.checked });
+        warning.hidden = !raw.checked;
+        const report = buildShareReport(stableSnapshot, { includeInactive: inactive.checked, includeStack: stack.checked, includeClient: client.checked, allowUnredacted: raw.checked });
         const leading = report.categories.slice(0, 3).map(c => `${c.category}（${c.groupCount} 组，${c.occurrences} 次）`);
         overview.textContent = leading.length ? `常见类别：${leading.join('；')}` : '本次报告范围内没有日志。';
         if (timelineCard) {
@@ -188,6 +206,7 @@ export function openShareReport(snapshot) {
     inactive.addEventListener('change', update);
     stack.addEventListener('change', update);
     client.addEventListener('change', update);
+    raw.addEventListener('change', update);
     const download = el('button', '下载 JSON');
     download.type = 'button';
     download.className = 'share-primary';

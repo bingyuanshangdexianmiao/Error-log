@@ -62,6 +62,23 @@ test('勾选堆栈和未启用模组，不会恢复敏感信息', () => {
     assert.match(report.logs[0].content[0].stack, /:4:8$/);
 });
 
+test('未脱敏须明确授权，不扩大堆栈、环境、模组或日志范围；复现摘要使用同一策略', () => {
+    const startedAt = env.generatedAt;
+    const json = '{ "token": "SECRET" }';
+    const content = {message:'visit http://192.0.2.1/help', token:'SECRET', nested:json, traceText:'hello\r\n    at PRIVATE (anonymous)', stack:'PRIVATE'};
+    const snapshot = {...env, scope:{kind:'reproduction', startedAt,lostCount:0}, logs:[{content, rawText:'NEVER_EXPORT',firstSeen:startedAt, count:1,level:'error'}]};
+    for(const option of [false, undefined, 'true', 1]) assert.doesNotMatch(shareReportText(snapshot,{allowUnredacted:option}), /192\.0\.2\.1|PRIVATE|SECRET|NEVER_EXPORT/);
+    const options = {allowUnredacted:true, includeClient:false};
+    const report = JSON.parse(shareReportText(snapshot, options));
+    assert.equal(report.logValues, 'unredacted');
+    assert.deepEqual(report.modules.map(m=>m.id), ['enabled']); assert.equal(report.client,undefined);
+    assert.deepEqual(report.logs[0].content,{message:content.message,token:'SECRET',nested:json,traceText:'hello'});
+    assert.equal(report.logs[0].rawText,undefined);
+    assert.match(report.timeline.entries[0].summary,/192\.0\.2\.1/);
+    const withStack = JSON.parse(shareReportText(snapshot,{...options,includeStack:true}));
+    assert.deepEqual(withStack.logs[0].content, content);
+});
+
 test('自由文本内堆栈、循环引用及特殊字段名安全处理', () => {
     const item = JSON.parse('{"__proto__":{"pwd":"PRIVATE"}}');
     item.self = item;
@@ -88,7 +105,14 @@ test('下载使用屏幕所示 JSON；勾选项更新预览后再下载', async 
     openShareReport(env);
     const preview = nodes.find(n => n.tag === 'textarea');
     const download = nodes.find(n => n.tag === 'button');
-    const [inactive] = nodes.filter(n => n.type === 'checkbox');
+    const [inactive, , , raw] = nodes.filter(n => n.type === 'checkbox');
+    const warning = nodes.find(n => n.tag === 'p' && n.textContent?.includes('真实 IP'));
+    assert.equal(raw.checked,false); assert.equal(warning.hidden,true);
+    raw.checked = true; raw.handlers.change();
+    assert.equal(warning.hidden,false); assert.match(preview.value,/PRIVATE/);
+    download.click(); assert.equal(await result.text(), preview.value);
+    raw.checked = false; raw.handlers.change();
+    assert.equal(warning.hidden,true); assert.doesNotMatch(preview.value,/PRIVATE/);
     download.click();
     assert.equal(await result.text(), preview.value);
     inactive.checked = true;
