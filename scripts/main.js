@@ -1,6 +1,7 @@
 import { LogStore } from './log-store.mjs';
 
 import { openShareReport } from './share-report.mjs';
+import { logParts, populateRuleList, setToastContent } from './safe-display.mjs';
 import { addSceneTools, addSettingsButton } from './ui-entries.mjs';
 
 class ErrorCollector {
@@ -105,7 +106,7 @@ class ErrorCollector {
     addIgnoreRule(pattern) {
         if (!this.registerRule(pattern)) return;
         this.saveIgnoreRules();
-        ui.notifications.info(`Error Log: "${pattern.substring(0, 30)}..." 已加入屏蔽列表`);
+        ui.notifications.info("已加入屏蔽列表");
         // Refresh UI
         if (this.viewer && this.viewer.rendered) this.viewer.render();
     }
@@ -129,29 +130,6 @@ class ErrorCollector {
     }
 
     manageIgnoreRules() {
-        const renderList = () => {
-            if (this.ignoreRules.size === 0) {
-                return '<div style="padding:10px;text-align:center;color:#888;" class="no-rules-msg">暂无屏蔽规则</div>';
-            }
-            let html = '';
-            this.ignoreRules.forEach(rule => {
-                const isRegex = rule.startsWith("regex:");
-                const displayRule = isRegex ? rule.substring(6) : rule;
-                const safeRule = displayRule.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-                const badge = isRegex ? '<span class="filter-type-badge">REGEX</span>' : '';
-                
-                // Ensure data-rule contains the FULL rule including prefix, properly escaped
-                const fullRuleSafe = rule.replace(/"/g, '&quot;');
-                
-                html += `
-                <div class="filter-item">
-                    <span class="filter-text" title="${safeRule}">${badge}${safeRule}</span>
-                    <span class="filter-delete" data-rule="${fullRuleSafe}"><i class="fas fa-trash"></i> 删除</span>
-                </div>`;
-            });
-            return html;
-        };
-
         const html = `
         <div class="filter-add-container">
             <button class="filter-mode-toggle" title="点击切换匹配模式">
@@ -161,7 +139,7 @@ class ErrorCollector {
             <input type="text" class="filter-add-input" placeholder="输入屏蔽内容..." />
             <button class="filter-add-btn" title="添加"><i class="fas fa-plus"></i></button>
         </div>
-        <div class="filter-list">${renderList()}</div>`;
+        <div class="filter-list"></div>`;
 
         new Dialog({
             title: "管理屏蔽规则",
@@ -178,8 +156,10 @@ class ErrorCollector {
                 let isRegexMode = false;
 
                 const refreshList = () => {
-                   container.html(renderList());
+                    populateRuleList(container[0], this.ignoreRules);
                 };
+
+                refreshList();
 
                 // Mode Toggle Logic
                 modeBtn.click(() => {
@@ -253,7 +233,7 @@ class ErrorCollector {
 
         const toast = document.createElement("div");
         toast.id = "error-log-toast";
-        toast.innerHTML = `<i class="fas fa-exclamation-circle"></i> <span>${message}</span>`;
+        setToastContent(toast, message);
         toast.classList.add("fantasy-toast");
         
         document.body.appendChild(toast);
@@ -420,41 +400,12 @@ class ErrorCollector {
         return String(item);
     }
 
-    _formatViewContent(content) {
-        // For HTML display with highlighting
-        let items = Array.isArray(content) ? content : [content];
-        return items.map(item => {
-            let text = "";
-            if (item && item.isError) {
-                text = `<span style="color:#ff6666; font-weight:bold">${item.message}</span>\n<span style="color:#888">${item.stack}</span>`;
-            } else if (typeof item === 'object') {
-                 // Prettify JSON
-                 text = JSON.stringify(item, null, 2);
-            } else {
-                text = String(item);
-            }
-            
-            // Highlight Source Files: e.g. foundry.js:123
-            // Valid chars in path: alphanumeric, _, -, ., /, space (sometimes)
-            // Exts: js, mjs, ts, css, html
-            const sourceRegex = /((?:[\w\-. ]+\/)*[\w\-. ]+\.(?:js|mjs|ts|css|html|json):\d+(?::\d+)?)/gi;
-            
-            // Prevent replacing inside existing tags if possible, but our text is simple
-            // We escape HTML first? No, item.message might have HTML or chars.
-            // If text contains HTML tags (like from object dump), simple regex might break it. 
-            // But usually raw string is safe.
-            // Let's just apply safely.
-            
-            return text.replace(sourceRegex, '<span class="source-ref">$1</span>');
-        }).join('\n'); 
-    }
-
     exportToClipboard(logs = null) {
         const report = this.getReport(logs);
         navigator.clipboard.writeText(report).then(() => {
             ui.notifications.info("错误日志已复制到剪贴板！");
         }).catch(err => {
-            ui.notifications.error("复制失败: " + err);
+            ui.notifications.error("复制失败，请检查剪贴板权限");
         });
     }
 
@@ -531,7 +482,7 @@ class ErrorLogViewer extends Application {
                 location: l.location,
                 count: l.count, firstSeen: l.firstSeen, lastSeen: l.lastSeen,
                 sources: l.sources.join('、'),
-                text: errorCollector._formatViewContent(l.content),
+                parts: logParts(l.content),
                 rawTextContent: l.rawText 
             })),
             evicted: errorCollector.store.evicted,
@@ -637,7 +588,7 @@ class ErrorLogViewer extends Application {
         html.find('.source-ref').click(ev => {
             const path = ev.currentTarget.innerText;
             navigator.clipboard.writeText(path).then(() => {
-                ui.notifications.info(`已复制路径: ${path}`);
+                ui.notifications.info("已复制源码位置");
             });
         });
     }

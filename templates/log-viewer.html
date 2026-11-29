@@ -68,7 +68,7 @@
                             </div>
                         </div>
                         {{#if this.sources}}<small>堆栈涉及：{{this.sources}}</small>{{/if}}
-                        <div class="log-body">{{{this.text}}}</div>
+                        <div class="log-body">{{#each this.parts}}{{#if source}}<span class="source-ref">{{text}}</span>{{else}}{{text}}{{/if}}{{/each}}</div>
                     </div>
                     {{/each}}
                 {{else}}
