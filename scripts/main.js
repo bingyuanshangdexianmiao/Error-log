@@ -307,6 +307,17 @@ class ErrorCollector {
         }, 200);
     }
 
+    clearLogs(selection = null) {
+        const chosen = selection === null ? this.logs : selection;
+        if (!chosen.length) return;
+        const scope = selection === null ? '全部日志' : '当前筛选结果';
+        if (!window.confirm(`确定清除${scope}（${chosen.length} 条记录）？此操作不可撤销。`)) return;
+        const remove = new Set(chosen);
+        this.logs = this.logs.filter(log => !remove.has(log));
+        if (selection === null) this.evicted = 0;
+        this.scheduleRefresh();
+    }
+
     setViewer(viewer) {
         this.viewer = viewer;
     }
@@ -469,12 +480,8 @@ class ErrorLogViewer extends Application {
         });
     }
 
-    getData() {
-        const allLogs = errorCollector.logs;
-        const counts = { error: 0, warning: 0, info: 0 };
-        allLogs.forEach(l => { if (counts[l.level] !== undefined) counts[l.level]++; });
-
-        const filteredLogs = allLogs.filter(l => {
+    getFilteredLogs() {
+        return errorCollector.logs.filter(l => {
             if (l.level !== this.activeTab) return false;
             
             if (this.searchQuery) {
@@ -498,6 +505,15 @@ class ErrorLogViewer extends Application {
             }
             return true;
         });
+
+    }
+
+    getData() {
+        const allLogs = errorCollector.logs;
+        const counts = { error: 0, warning: 0, info: 0 };
+        allLogs.forEach(l => { if (counts[l.level] !== undefined) counts[l.level]++; });
+
+        const filteredLogs = this.getFilteredLogs();
 
         // Store filtered logs activeTab context
         
@@ -536,23 +552,8 @@ class ErrorLogViewer extends Application {
         super.activateListeners(html);
         
         // Export Helpers
-        const getFilteredLogs = () => {
-             return errorCollector.logs.filter(l => {
-                if (l.level !== this.activeTab) return false;
-                if (this.searchQuery) {
-                     const text = errorCollector._formatContentString(l.content);
-                     if (this.isRegexSearch) {
-                         try {
-                             const re = new RegExp(this.searchQuery, 'i');
-                             return re.test(text);
-                         } catch (e) { return false; }
-                     }
-                     return text.toLowerCase().includes(this.searchQuery.toLowerCase());
-                }
-                return true;
-             });
-        };
-        
+        const getFilteredLogs = () => this.getFilteredLogs();
+
         // Mode Toggle
         html.find('button[name="toggle-search-mode"]').click(() => {
             this.isRegexSearch = !this.isRegexSearch;
@@ -571,13 +572,9 @@ class ErrorLogViewer extends Application {
             errorCollector.exportToFile("txt", getFilteredLogs());
         });
         
-        html.find('button[name="clear"]').click(() => {
-            errorCollector.logs = [];
-            errorCollector.updateUI();
-            this.render();
-            ui.notifications.info("日志已清空");
-        });
-        
+        html.find('button[name="clear-filtered"]').click(() => errorCollector.clearLogs(getFilteredLogs()));
+        html.find('button[name="clear"]').click(() => errorCollector.clearLogs());
+
         // Manage Filters
         html.find('button[name="manage-ignore"]').click(() => {
              errorCollector.manageIgnoreRules();
@@ -774,9 +771,7 @@ Hooks.on('ready', () => {
     bugDiv.addEventListener('contextmenu', (e) => {
         if (isDragging || hasMoved) return; 
         e.preventDefault();
-        errorCollector.logs = [];
-        ui.notifications.info("Error Logs Cleared");
-        errorCollector.updateUI();
+        errorCollector.clearLogs();
     });
 
     document.body.appendChild(bugDiv);
@@ -805,8 +800,7 @@ Hooks.on('getSceneControlButtons', (controls) => {
                 title: "Clear Log",
                 icon: "fas fa-trash",
                 onClick: () => {
-                    errorCollector.logs = [];
-                    ui.notifications.info("Error Logs Cleared");
+                    errorCollector.clearLogs();
                 },
                 button: true
             }
