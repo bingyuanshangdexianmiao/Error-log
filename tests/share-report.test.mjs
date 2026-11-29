@@ -33,6 +33,11 @@ test('默认仅启用模组，不含堆栈、原始副本或私密字段；保�
     assert.equal(JSON.stringify(env), original);
 });
 
+test('缺少时间字段时省略时间区间', () => {
+    const report = JSON.parse(shareReportText({ ...env, logs: [{ content: 'only content' }] }));
+    assert.equal(Object.hasOwn(report.summary, 'timeRange'), false);
+});
+
 test('勾选堆栈和未启用模组，不会恢复敏感信息', () => {
     const text = shareReportText(env, { includeStack: true, includeInactive: true });
     assert.doesNotMatch(text, /PRIVATE/);
