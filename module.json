@@ -1,0 +1,23 @@
+{
+  "id": "Error-log",
+  "title": "Error Log",
+  "version": "1.0.0",
+  "description": "适用于V13 V14的控制台报错收集mod",
+  "authors": [
+    {
+      "name": "Xian_Miao"
+    }
+  ],
+  "compatibility": {
+    "minimum": "13",
+    "verified": "14"
+  },
+  "esmodules": [
+    "scripts/main.js"
+  ],
+  "styles": [
+    "styles/style.css"
+  ],
+  "url": "",
+  "manifest": ""
+}
