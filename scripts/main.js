@@ -133,7 +133,7 @@ class ErrorCollector {
     manageIgnoreRules() {
         const html = `
         <div class="filter-add-container">
-            <button type="button" class="filter-mode-toggle" aria-pressed="false" title="使用正则表达式匹配">正则</button>
+            <button type="button" class="filter-mode-toggle" aria-pressed="false" title="使用正则表达式匹配">.*</button>
             <input type="text" class="filter-add-input" aria-label="屏蔽内容" placeholder="输入屏蔽内容" />
             <button type="button" class="filter-add-btn">添加</button>
         </div>
@@ -465,7 +465,7 @@ class ErrorLogViewer extends Application {
                 type: l.type === 'console' ? 'Console' : (l.type === 'uncaught' ? 'Error' : l.type === 'foundry' ? 'Foundry' : 'Promise'),
                 rawType: l.level,
                 location: l.location,
-                count: l.count, firstSeen: l.firstSeen, lastSeen: l.lastSeen,
+                count: l.count, isMulti: l.count > 1, firstSeen: l.firstSeen, lastSeen: l.lastSeen,
                 sources: l.sources.join('、'),
                 parts: logParts(l.content),
                 rawTextContent: l.rawText 

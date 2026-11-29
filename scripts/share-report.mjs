@@ -106,15 +106,17 @@ export function openShareReport(snapshot) {
     const dialog = el('dialog');
     dialog.className = 'error-log-share';
     dialog.setAttribute('aria-label', '分享诊断报告');
+    const options = el('div');
+    options.className = 'share-options';
     const checkbox = (label) => {
         const field = el('label');
         const input = el('input');
         input.type = 'checkbox';
         field.append(input, document.createTextNode(label));
-        dialog.append(field);
+        options.append(field);
         return input;
     };
-    dialog.append(el('h2', '分享诊断报告'), el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'));
+    dialog.append(el('h2', '分享诊断报告'), el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'), options);
     const inactive = checkbox('包含未启用模组');
     const stack = checkbox('包含脱敏后的堆栈');
     const preview = el('textarea');
@@ -124,8 +126,9 @@ export function openShareReport(snapshot) {
     const update = () => { preview.value = shareReportText(stableSnapshot, { includeInactive: inactive.checked, includeStack: stack.checked }); };
     inactive.addEventListener('change', update);
     stack.addEventListener('change', update);
-    const download = el('button', '下载此预览（JSON）');
+    const download = el('button', '下载 JSON');
     download.type = 'button';
+    download.className = 'share-primary';
     download.addEventListener('click', () => {
         const url = URL.createObjectURL(new Blob([preview.value], { type: 'application/json;charset=utf-8' }));
         try {
@@ -138,8 +141,11 @@ export function openShareReport(snapshot) {
     const close = el('button', '关闭');
     close.type = 'button';
     close.addEventListener('click', () => dialog.close());
+    const actions = el('div');
+    actions.className = 'share-actions';
+    actions.append(download, close);
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
-    dialog.append(preview, download, close);
+    dialog.append(preview, actions);
     update();
     document.body.append(dialog);
     dialog.showModal();

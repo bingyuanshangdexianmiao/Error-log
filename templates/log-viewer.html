@@ -1,52 +1,82 @@
 <div class="error-log-layout">
-    <aside class="log-rail" aria-label="日志筛选">
-        <h2>日志级别</h2>
-        <nav aria-label="按级别查看记录">
-            <button type="button" class="sidebar-item" data-tab="error" aria-pressed="{{isErrorTab}}"><span class="level-dot"></span>错误 <span class="level-count">{{counts.error}}</span></button>
-            <button type="button" class="sidebar-item" data-tab="warning" aria-pressed="{{isWarningTab}}"><span class="level-dot"></span>警告 <span class="level-count">{{counts.warning}}</span></button>
-            <button type="button" class="sidebar-item" data-tab="info" aria-pressed="{{isInfoTab}}"><span class="level-dot"></span>信息 <span class="level-count">{{counts.info}}</span></button>
+    <header class="log-toolbar">
+        <nav class="log-tabs" aria-label="按级别筛选日志">
+            <button type="button" class="sidebar-item" data-tab="error" aria-pressed="{{isErrorTab}}">
+                <span class="tab-label">错误</span>
+                <span class="level-count {{#unless counts.error}}is-zero{{/unless}}">{{counts.error}}</span>
+            </button>
+            <button type="button" class="sidebar-item" data-tab="warning" aria-pressed="{{isWarningTab}}">
+                <span class="tab-label">警告</span>
+                <span class="level-count {{#unless counts.warning}}is-zero{{/unless}}">{{counts.warning}}</span>
+            </button>
+            <button type="button" class="sidebar-item" data-tab="info" aria-pressed="{{isInfoTab}}">
+                <span class="tab-label">信息</span>
+                <span class="level-count {{#unless counts.info}}is-zero{{/unless}}">{{counts.info}}</span>
+            </button>
         </nav>
-        <div class="log-rules">
-            <h2>屏蔽规则</h2>
-            <button type="button" name="manage-ignore">管理规则</button>
-            <button type="button" name="reset-ignore">清空规则</button>
+
+        <div class="log-search-box">
+            <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="6.75" cy="6.75" r="4.5"/>
+                <path d="m10.2 10.2 3.3 3.3"/>
+            </svg>
+            <input type="search" name="search" aria-label="过滤消息、钩子位置或来源" placeholder="过滤消息、位置或来源…" value="{{searchQuery}}" autocomplete="off" spellcheck="false" {{#if invalidSearch}}aria-invalid="true" aria-describedby="error-log-result"{{/if}}>
+            <button type="button" name="toggle-search-mode" class="regex-toggle" aria-pressed="{{isRegexSearch}}" title="使用正则表达式匹配">.*</button>
         </div>
-    </aside>
-    <section class="log-main" aria-labelledby="error-log-heading">
-        <header class="log-topbar">
-            <div class="log-heading"><h2 id="error-log-heading">{{#if isErrorTab}}错误{{else}}{{#if isWarningTab}}警告{{else}}信息{{/if}}{{/if}}记录</h2><span>最近出现优先</span></div>
-            <div class="log-search">
-                <label><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg><input type="search" name="search" aria-label="搜索消息、位置或来源" placeholder="搜索消息、位置或来源" value="{{searchQuery}}" autocomplete="off" spellcheck="false" {{#if invalidSearch}}aria-invalid="true" aria-describedby="error-log-result"{{/if}}></label>
-                <button type="button" name="toggle-search-mode" aria-pressed="{{isRegexSearch}}" title="使用正则表达式搜索"><b aria-hidden="true">.*</b> 正则</button>
-            </div>
-        </header>
-        <div class="log-summary" id="error-log-result" role="status">
-            {{#if invalidSearch}}正则表达式无效，请检查搜索内容。{{else}}{{#if isLimited}}显示最近 {{displayedCount}} 条，共 {{totalCount}} 条匹配记录{{else}}{{#if searchQuery}}匹配{{else}}共{{/if}} {{totalCount}} 条记录{{/if}}{{/if}}
-            {{#if evicted}}<span>已淘汰 {{evicted}} 条旧记录</span>{{/if}}
+
+        <div class="log-rules" role="group" aria-label="屏蔽规则">
+            <button type="button" name="manage-ignore" title="管理日志屏蔽规则">屏蔽规则</button>
+            <button type="button" name="reset-ignore" class="subtle-btn" title="清空所有屏蔽规则">重置</button>
         </div>
-        <div class="log-container" tabindex="0" role="region" aria-label="日志记录">
-            {{#each logs}}
-            <article class="log-entry">
-                <div class="log-header"><span class="log-badge">{{this.type}}</span><time>{{this.timestamp}}</time><span class="log-repeat" title="首次 {{this.firstSeen}} · 最近 {{this.lastSeen}}">出现 {{this.count}} 次</span><button type="button" class="ignore-btn" title="屏蔽后续相同消息" data-text="{{this.rawTextContent}}">屏蔽</button></div>
-                {{#if this.location}}<div class="log-location">{{this.location}}</div>{{/if}}
-                <div class="log-body">{{#each this.parts}}{{#if source}}<button type="button" class="source-copy" title="复制源码位置"><span class="source-ref">{{text}}</span></button>{{else}}{{text}}{{/if}}{{/each}}</div>
-                {{#if this.sources}}<div class="log-sources">堆栈涉及 <span>{{this.sources}}</span></div>{{/if}}
-            </article>
+    </header>
+
+    <div class="log-statusbar {{#if invalidSearch}}is-error{{/if}}" id="error-log-result" role="status">
+        <span class="status-main">
+            {{#if invalidSearch}}
+                正则表达式语法无效，请检查过滤条件
             {{else}}
-            <div class="log-empty"><strong>{{#if searchQuery}}没有匹配的记录{{else}}暂无此级别的记录{{/if}}</strong><p>{{#if searchQuery}}修改搜索条件，或切换日志级别。{{else}}新的记录会自动显示在这里。{{/if}}</p></div>
-            {{/each}}
+                {{#if isLimited}}
+                    显示最近 {{displayedCount}} 条（共 {{totalCount}} 条匹配）
+                {{else}}
+                    {{#if searchQuery}}匹配{{else}}共{{/if}} {{totalCount}} 条
+                {{/if}}
+            {{/if}}
+        </span>
+        {{#if evicted}}
+        <span class="status-meta">已淘汰 {{evicted}} 条旧组</span>
+        {{/if}}
+    </div>
+
+    <div class="log-container" tabindex="0" role="region" aria-label="日志记录">
+        {{#each logs}}
+        <article class="log-entry" data-level="{{this.rawType}}">
+            <div class="log-header">
+                <time class="log-time">{{this.timestamp}}</time>
+                <span class="log-badge">{{this.type}}</span>
+                {{#if this.location}}<span class="log-location" title="钩子位置">{{this.location}}</span>{{/if}}
+                <span class="log-repeat {{#if this.isMulti}}is-multi{{/if}}" title="首次 {{this.firstSeen}} · 最近 {{this.lastSeen}}">×{{this.count}}</span>
+                <button type="button" class="ignore-btn" title="屏蔽后续相同消息" data-text="{{this.rawTextContent}}">屏蔽</button>
+            </div>
+            <div class="log-body">{{#each this.parts}}{{#if source}}<button type="button" class="source-copy" title="点击复制源码位置"><span class="source-ref">{{text}}</span></button>{{else}}{{text}}{{/if}}{{/each}}</div>
+            {{#if this.sources}}<div class="log-sources">涉及：<span>{{this.sources}}</span></div>{{/if}}
+        </article>
+        {{else}}
+        <div class="log-empty">
+            {{#if searchQuery}}没有匹配的记录{{else}}暂无记录{{/if}}
         </div>
-    </section>
+        {{/each}}
+    </div>
+
     <footer class="log-footer">
         <div class="log-actions" role="group" aria-label="导出当前筛选结果">
-            <button type="button" name="share-report" class="log-primary" title="预览并下载脱敏报告">分享报告</button>
-            <button type="button" name="export-json" title="导出当前筛选结果（未经脱敏）">导出 JSON</button>
-            <button type="button" name="export-txt" title="导出当前筛选结果（未经脱敏）">导出 TXT</button>
-            <button type="button" name="copy" title="复制当前筛选结果（未经脱敏）">复制</button>
+            <button type="button" name="share-report" class="log-primary" title="预览并下载脱敏诊断报告">分享报告</button>
+            <button type="button" name="export-json" title="导出当前筛选结果为 JSON（未经脱敏）">导出 JSON</button>
+            <button type="button" name="export-txt" title="导出当前筛选结果为 TXT（未经脱敏）">导出 TXT</button>
+            <button type="button" name="copy" title="复制当前筛选结果 JSON（未经脱敏）">复制</button>
         </div>
         <div class="log-actions" role="group" aria-label="清理日志">
-            <button type="button" name="clear-filtered">清除筛选结果</button>
-            <button type="button" name="clear" class="log-danger">清空全部</button>
+            <button type="button" name="clear-filtered" title="清除当前筛选命中的记录">清除筛选</button>
+            <button type="button" name="clear" class="log-danger" title="清空全部已采集记录">清空全部</button>
         </div>
     </footer>
 </div>
