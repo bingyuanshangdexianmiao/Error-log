@@ -9,6 +9,8 @@ test('日志消息、对象和堆栈保留原文，只有源码引用带标记',
     const parts = logParts([{isError: true, message: literal, stack}, {content: literal}]);
     assert.equal(parts.map(p => p.text).join(''), `${literal}\n${stack}\n${JSON.stringify({content: literal}, null, 2)}`);
     assert.deepEqual(parts.filter(p => p.source), [{text: 'modules/Example/main.mjs:24:8', source: true}]);
+    const ordinary = {isError: true, message: Object.assign(Object.create(null), {details: 123})};
+    assert.equal(logParts(ordinary).map(p => p.text).join(''), JSON.stringify(ordinary, null, 2));
     const tpl = readFileSync(new URL('../templates/log-viewer.html', import.meta.url), 'utf8');
     assert.doesNotMatch(tpl, /\{\{\{|\{\{&/);
     assert.match(tpl, /<span class="source-ref">\{\{text\}\}<\/span>/);

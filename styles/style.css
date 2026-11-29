@@ -304,6 +304,18 @@ dialog.error-log-share :focus-visible,
     color: var(--el-text);
 }
 
+/* Reproduction controls are separate from the search scope. */
+.error-log-layout .reproduction-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--el-border);
+    color: var(--el-muted);
+    font-size: 12px;
+}
+
 /* Status bar */
 .error-log-layout .log-statusbar {
     display: flex;

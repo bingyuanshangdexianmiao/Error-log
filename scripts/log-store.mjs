@@ -6,6 +6,23 @@ export class LogStore {
     maxLogs = 1000;
     get logs() { return Array.from(this.groups.values()); }
 
+    marker = null;
+
+    startReproduction(now = new Date()) {
+        this.marker = {startedAt: now.toISOString(), changes: new WeakMap(), lostCount: 0};
+    }
+
+    reproductionSnapshot() {
+        if (!this.marker) return null;
+        const {startedAt, changes, lostCount} = this.marker;
+        const logs = [];
+        for (const group of this.groups.values()) {
+            const delta = changes.get(group);
+            if (delta) logs.push({...group, count: delta.count, firstSeen: delta.firstSeen});
+        }
+        return {startedAt, lostCount, logs};
+    }
+
     add(record, now) {
         const key = JSON.stringify([record.level, record.type, record.location, record.content]);
         const existing = this.groups.get(key);
@@ -19,20 +36,43 @@ export class LogStore {
             Object.assign(record, {count: 1, firstSeen: now.toISOString(), lastSeen: now.toISOString(), sources: stackSources(record.content)});
             this.keys.set(record, key);
             this.groups.set(key, record);
-            this.trim();
         }
+        if (this.marker) {
+            const group = existing || record;
+            const delta = this.marker.changes.get(group);
+            if (delta) delta.count++;
+            else this.marker.changes.set(group, {count: 1, firstSeen: group.lastSeen});
+        }
+        if (!existing) this.trim();
+    }
+
+    removeGroup(group) {
+        const key = this.keys.get(group);
+        if (this.groups.get(key) !== group) return;
+        if (this.marker) {
+            this.marker.lostCount += this.marker.changes.get(group)?.count ?? 0;
+            this.marker.changes.delete(group);
+        }
+        this.groups.delete(key);
+        this.keys.delete(group);
     }
 
     trim() {
         while (this.groups.size > this.maxLogs) {
-            this.groups.delete(this.groups.keys().next().value);
+            this.removeGroup(this.groups.values().next().value);
             this.evicted++;
         }
     }
 
     clear(selection) {
-        if (selection === null) { this.groups.clear(); this.evicted = 0; return; }
-        for (const log of selection) this.groups.delete(this.keys.get(log));
+        if (selection === null) {
+            this.groups.clear();
+            this.keys = new WeakMap();
+            this.marker = null;
+            this.evicted = 0;
+            return;
+        }
+        for (const log of selection) this.removeGroup(log);
     }
 }
 

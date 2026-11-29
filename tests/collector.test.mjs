@@ -21,17 +21,41 @@ test('采集集成：控制台兜底、规则、刷新节流、钩子配对、�
     try {
         set('window',{addEventListener(){},confirm:()=>true}); set('Application',class {}); set('HTMLElement',class {});
         set('Hooks',{on:(name,cb)=>hooks.set(name,cb)}); set('document',{getElementById:()=>null});
-        set('game',{settings:{get:()=>[false,'regex:[','regex:^quiet']}});
+        set('game',{version:'14',system:{id:'demo',version:'1'},settings:{get:()=>[false,'regex:[','regex:^quiet']}});
         set('setTimeout',cb=>timers.push(cb)); set('console',Object.fromEntries(['error','info','warn','log'].map(k=>[k,(...values)=>calls.push([k,...values])])));
         await import('../scripts/main.js');
         const c = window.ErrorLog; c.showToast=()=>{}; c.loadIgnoreRules();
+        const notices = [];
+        set('ui', {notifications:{warn:msg=>notices.push(msg), info:msg=>notices.push(msg)}});
+        set('navigator', {});
+        assert.equal(await c.copyText('test', 'copied'), false);
+        assert.match(notices.pop(), /无法复制/);
+        let copied;
+        navigator.clipboard = {writeText:async text=>{copied=text;}};
+        assert.equal(await c.copyText('test', 'copied'), true);
+        assert.equal(copied, 'test'); assert.equal(notices.pop(), 'copied');
         console.info('quiet'); assert.equal(c.logs.length,0); console.info('keep'); console.info('keep'); assert.equal(c.logs[0].count,2); assert.equal(timers.length,1);
         const err = new Error('handled'); console.error(err); hooks.get('error')('Hooks.callback',err); await Promise.resolve();
         assert.equal(c.logs.length,2); assert.equal(c.logs[1].location,'Hooks.callback'); assert.equal(c.logs[1].count,1);
         hooks.get('error')('no console',new Error('hook only')); assert.equal(c.logs.length,3);
         const viewer=c.viewer; viewer.searchQuery='Hooks.callback'; assert.equal(viewer.getFilteredLogs().length,1);
+        const format=c._formatContentString;
+        c._formatContentString=()=>assert.fail('未改变的搜索不应再次序列化已有分组');
+        assert.equal(viewer.getFilteredLogs().length,1); c._formatContentString=format;
+        viewer.isRegexSearch=true; viewer.searchQuery='^Hooks\\.callback'; assert.equal(viewer.getFilteredLogs().length,1);
+        viewer.searchQuery='['; assert.deepEqual(viewer.getFilteredLogs(),[]); assert.equal(viewer.invalidSearch,true);
+        viewer.isRegexSearch=false; viewer.searchQuery='Hooks.callback';
         window.confirm=()=>false; c.clearLogs(); assert.equal(c.logs.length,3); window.confirm=()=>true; c.clearLogs(viewer.getFilteredLogs()); assert.equal(c.logs.length,2);
         const bad = c.capture; c.capture=()=>{throw Error('collector failure');}; console.warn('original'); assert.ok(calls.some(([k,v])=>k==='warn'&&v==='original')); c.capture=bad;
         c.clearLogs(); assert.equal(c.logs.length,0);
+
+        // Player workflow: the same oversized payload before and after the mark.
+        const rows = Array.from({length:5000}, (_,id)=>({id, label:'ordinary-row', enabled:true}));
+        console.info(rows); c.store.startReproduction(); console.info(rows); console.info(rows);
+        assert.equal(c.logs[0].count,3);
+        assert.equal(c.store.reproductionSnapshot().logs[0].count,2);
+        assert.ok(c.store.keys.get(c.logs[0]).length < 20000);
+        assert.match(c.getTxtReport(), /截断/);
+        assert.equal(rows.length,5000);
     } finally { for(const [k,v] of Object.entries(originals)) { if(v) Object.defineProperty(globalThis,k,v); else delete globalThis[k]; } }
 });

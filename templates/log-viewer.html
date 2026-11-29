@@ -30,6 +30,13 @@
         </div>
     </header>
 
+    <div class="reproduction-actions" role="group" aria-label="复现诊断">
+        <button type="button" name="start-reproduction" title="保留已有日志，只统计起点之后的新增次数">{{#if reproductionTime}}重新标记{{else}}从现在开始复现{{/if}}</button>
+        {{#if reproductionTime}}
+        <span role="status">已标记 {{reproductionTime}} · 重做操作后导出</span>
+        <button type="button" name="reproduction-report" title="预览标记后所有级别的脱敏报告，不受搜索影响">导出复现报告</button>
+        {{/if}}
+    </div>
     <div class="log-statusbar {{#if invalidSearch}}is-error{{/if}}" id="error-log-result" role="status">
         <span class="status-main">
             {{#if invalidSearch}}

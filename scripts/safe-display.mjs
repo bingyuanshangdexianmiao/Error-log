@@ -1,13 +1,17 @@
 // Return data, never markup. Handlebars is responsible for escaping each token.
+export function formatLogItem(item) {
+    if (item?.isError === true && typeof item.message === 'string' && (item.stack == null || typeof item.stack === 'string')) {
+        return item.stack ? `${item.message}\n${item.stack}` : item.message;
+    }
+    return item !== null && typeof item === 'object' ? JSON.stringify(item, null, 2) : String(item);
+}
+
 export function logParts(content) {
     const parts = [];
     const items = Array.isArray(content) ? content : [content];
     items.forEach((item, index) => {
         if (index) parts.push({text: '\n'});
-        let text;
-        if (item?.isError) text = `${item.message}\n${item.stack ?? ''}`;
-        else if (item && typeof item === 'object') text = JSON.stringify(item, null, 2);
-        else text = String(item);
+        const text = formatLogItem(item);
         // Anchor each match at a token boundary; long non-path strings are scanned once.
         const refs = /(?<![^\s("'`])(?:[^\s<>"'`()]+\.(?:js|mjs|ts|css|html|json):\d+(?::\d+)?)(?![\w:])/gi;
         let end = 0;

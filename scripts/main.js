@@ -1,8 +1,9 @@
 import { LogStore } from './log-store.mjs';
+import { captureSnapshot, captureLocation, isErrorValue, readField, rejectionStack } from './capture-budget.mjs';
 
 import { openShareReport } from './share-report.mjs';
 import { shareContext } from './share-context.mjs';
-import { logParts, populateRuleList, setToastContent } from './safe-display.mjs';
+import { formatLogItem, logParts, populateRuleList, setToastContent } from './safe-display.mjs';
 import { addSceneTools, addSettingsButton } from './ui-entries.mjs';
 
 class ErrorCollector {
@@ -27,7 +28,7 @@ class ErrorCollector {
             console[method] = (...args) => {
                 const result = original.apply(console, args);
                 // Hooks.onError writes this same Error to console immediately before emitting its hook.
-                if (args.length === 1 && args[0] instanceof Error) {
+                if (args.length === 1 && isErrorValue(args[0])) {
                     const error = args[0];
                     const pending = {level, paired: false};
                     this.pendingConsoleErrors.set(error, pending);
@@ -46,25 +47,26 @@ class ErrorCollector {
                 pending.paired = true;
                 this.pendingConsoleErrors.delete(error);
             }
-            this.safeCapture('foundry', [error], pending?.level ?? 'error', String(location));
+            this.safeCapture('foundry', [error], pending?.level ?? 'error', location);
         });
 
         // Hook uncaught exceptions
         window.addEventListener('error', (event) => {
             this.safeCapture('uncaught', {
-                message: event.message,
-                source: event.filename,
-                lineno: event.lineno,
-                colno: event.colno,
-                stack: event.error ? event.error.stack : null
+                message: readField(event, 'message'),
+                source: readField(event, 'filename'),
+                lineno: readField(event, 'lineno'),
+                colno: readField(event, 'colno'),
+                stack: readField(readField(event, 'error'), 'stack') ?? null
             }, 'error');
         });
 
         // Hook unhandled promise rejections
         window.addEventListener('unhandledrejection', (event) => {
+            const reason = readField(event, 'reason');
             this.safeCapture('promise', {
-                reason: event.reason,
-                stack: event.reason ? event.reason.stack : null
+                reason,
+                stack: rejectionStack(reason)
             }, 'error');
         });
         
@@ -235,13 +237,8 @@ class ErrorCollector {
     }
 
     capture(type, content, level = 'error', location = '') {
-        let processedContent = content;
-        
-        if (Array.isArray(content)) {
-            processedContent = content.map(arg => this._serializeArg(arg));
-        } else {
-            processedContent = this._serializeArg(content);
-        }
+        const processedContent = captureSnapshot(content);
+        location = captureLocation(location);
 
         const contentStr = Array.isArray(processedContent) ? 
             processedContent.map(c => this._formatContentString(c)).join(" ") : 
@@ -294,8 +291,9 @@ class ErrorCollector {
 
     clearLogs(selection = null) {
         const chosen = selection === null ? this.logs : selection;
-        if (!chosen.length) return;
-        const scope = selection === null ? '全部日志' : '当前筛选结果';
+        const endsMarker = selection === null && this.store.marker;
+        if (!chosen.length && !endsMarker) return;
+        const scope = selection === null ? (endsMarker ? '全部日志并结束本次复现' : '全部日志') : '当前筛选结果';
         if (!window.confirm(`确定清除${scope}（${chosen.length} 条记录）？此操作不可撤销。`)) return;
         this.store.clear(selection);
         this.scheduleRefresh();
@@ -303,34 +301,6 @@ class ErrorCollector {
 
     setViewer(viewer) {
         this.viewer = viewer;
-    }
-
-    _serializeArg(arg) {
-        if (arg instanceof Error) {
-            return {
-                message: arg.message,
-                stack: arg.stack,
-                isError: true
-            };
-        }
-        if (arg instanceof HTMLElement) {
-            return `<${arg.tagName.toLowerCase()} class="${arg.className}" id="${arg.id}">...`;
-        }
-        try {
-            if (['bigint','symbol','function','undefined'].includes(typeof arg)) return String(arg);
-            if (typeof arg === 'number' && !Number.isFinite(arg)) return String(arg);
-            if (typeof arg !== 'object' || arg === null) return arg;
-            const seen = new WeakSet();
-            return JSON.parse(JSON.stringify(arg, (key, value) => {
-                if (typeof value === "object" && value !== null) {
-                    if (seen.has(value)) return "[Circular]";
-                    seen.add(value);
-                }
-                return value;
-            }));
-        } catch (e) {
-            return String(arg); 
-        }
     }
 
     updateUI() {
@@ -374,22 +344,23 @@ class ErrorCollector {
     }
 
     _formatContentString(item) {
-        if (item && item.isError) {
-             return `${item.message}\n${item.stack}`;
-        }
-        if (typeof item === 'object') {
-             try { return JSON.stringify(item, null, 2); } catch { return String(item); }
-        }
-        return String(item);
+        return formatLogItem(item);
     }
 
     exportToClipboard(logs = null) {
-        const report = this.getReport(logs);
-        navigator.clipboard.writeText(report).then(() => {
-            ui.notifications.info("错误日志已复制到剪贴板！");
-        }).catch(err => {
-            ui.notifications.error("复制失败，请检查剪贴板权限");
-        });
+        return this.copyText(this.getReport(logs), '错误日志已复制到剪贴板！');
+    }
+
+    async copyText(text, successMessage) {
+        // On a non-secure Foundry origin the clipboard API can be absent entirely.
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch {
+            ui.notifications.warn('无法复制，请检查安全连接和剪贴板权限；日志也可导出为文件。');
+            return false;
+        }
+        ui.notifications.info(successMessage);
+        return true;
     }
 
     exportToFile(format = "json", logs = null) {
@@ -432,18 +403,29 @@ class ErrorLogViewer extends Application {
         });
     }
 
-    getFilteredLogs() {
+    getFilteredLogs(logs = errorCollector.logs) {
         const query = this.searchQuery;
+        // Repeat occurrences update counts/times only. Keep one boolean per live
+        // group for the current query, not a second serialized copy of its content.
+        if (this._cachedQuery !== query || this._cachedRegex !== this.isRegexSearch) {
+            this._cachedQuery = query;
+            this._cachedRegex = this.isRegexSearch;
+            this._matches = new WeakMap();
+        }
         this.invalidSearch = false;
         let regex;
         if (query && this.isRegexSearch) {
             try { regex = new RegExp(query, 'i'); } catch { this.invalidSearch = true; return []; }
         }
-        return errorCollector.logs.filter(log => {
+        const needle = !regex && query.toLowerCase();
+        return logs.filter(log => {
             if (log.level !== this.activeTab) return false;
             if (!query) return true;
-            const text = [log.location, ...log.sources, errorCollector._formatContentString(log.content)].join('\n');
-            return regex ? regex.test(text) : text.toLowerCase().includes(query.toLowerCase());
+            if (!this._matches.has(log)) {
+                const text = [log.location, ...log.sources, errorCollector._formatContentString(log.content)].join('\n');
+                this._matches.set(log, regex ? regex.test(text) : text.toLowerCase().includes(needle));
+            }
+            return this._matches.get(log);
         });
     }
 
@@ -452,7 +434,7 @@ class ErrorLogViewer extends Application {
         const counts = { error: 0, warning: 0, info: 0 };
         allLogs.forEach(l => { if (counts[l.level] !== undefined) counts[l.level]++; });
 
-        const filteredLogs = this.getFilteredLogs();
+        const filteredLogs = this.getFilteredLogs(allLogs);
 
         // Store filtered logs activeTab context
         
@@ -470,6 +452,7 @@ class ErrorLogViewer extends Application {
                 parts: logParts(l.content),
                 rawTextContent: l.rawText 
             })),
+            reproductionTime: errorCollector.store.marker && new Date(errorCollector.store.marker.startedAt).toLocaleTimeString('zh-CN', {hour12: false}),
             invalidSearch: this.invalidSearch,
             evicted: errorCollector.store.evicted,
             counts: counts,
@@ -516,6 +499,16 @@ class ErrorLogViewer extends Application {
         html.find('button[name="toggle-search-mode"]').click(() => {
             this.isRegexSearch = !this.isRegexSearch;
             this.render();
+        });
+
+        html.find('button[name="start-reproduction"]').click(() => {
+            if (errorCollector.store.marker && !window.confirm('替换复现起点？之前的日志仍会保留。')) return;
+            errorCollector.store.startReproduction();
+            this.render();
+        });
+        html.find('button[name="reproduction-report"]').click(() => {
+            const run = errorCollector.store.reproductionSnapshot();
+            if (run) openShareReport(shareContext(game, this, errorCollector, run));
         });
 
         html.find('button[name="share-report"]').click(() => {
@@ -579,9 +572,7 @@ class ErrorLogViewer extends Application {
         // Copy Source Path on Click
         html.find('.source-copy').click(ev => {
             const path = ev.currentTarget.innerText;
-            navigator.clipboard.writeText(path).then(() => {
-                ui.notifications.info("已复制源码位置");
-            }).catch(() => ui.notifications.warn("复制失败，请检查剪贴板权限"));
+            errorCollector.copyText(path, '已复制源码位置');
         });
     }
 }

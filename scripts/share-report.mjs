@@ -74,7 +74,9 @@ function snapshotMeta(snapshot) {
         version: 1,
         reportType: 'share',
         generatedAt: snapshot.generatedAt || new Date().toISOString(),
-        scope: {
+        scope: scope.kind === 'reproduction' ? {
+            kind: 'reproduction', startedAt: scrub(scope.startedAt, false), lostCount: scope.lostCount
+        } : {
             activeTab: scrub(scope.activeTab, false),
             isRegexSearch: Boolean(scope.isRegexSearch),
             hasSearchQuery: Boolean(scope.hasSearchQuery ?? (typeof scope.searchQuery === 'string' && scope.searchQuery.length))
@@ -105,7 +107,9 @@ export function openShareReport(snapshot) {
     };
     const dialog = el('dialog');
     dialog.className = 'error-log-share';
-    dialog.setAttribute('aria-label', '分享诊断报告');
+    const reproduction = stableSnapshot.scope?.kind === 'reproduction';
+    const title = reproduction ? '复现报告' : '分享诊断报告';
+    dialog.setAttribute('aria-label', title);
     const options = el('div');
     options.className = 'share-options';
     const checkbox = (label) => {
@@ -116,7 +120,14 @@ export function openShareReport(snapshot) {
         options.append(field);
         return input;
     };
-    dialog.append(el('h2', '分享诊断报告'), el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'), options);
+    dialog.append(el('h2', title));
+    if (reproduction) {
+        const {groupCount, totalCount} = stableSnapshot.summary;
+        const {lostCount} = stableSnapshot.scope;
+        dialog.append(el('p', `标记后全部级别：保留 ${groupCount} 组，共新增 ${totalCount} 次。` +
+            (lostCount ? `另有 ${lostCount} 次因清理或淘汰未计入。` : '')));
+    }
+    dialog.append(el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'), options);
     const inactive = checkbox('包含未启用模组');
     const stack = checkbox('包含脱敏后的堆栈');
     const preview = el('textarea');
@@ -134,7 +145,7 @@ export function openShareReport(snapshot) {
         try {
             const a = el('a');
             a.href = url;
-            a.download = 'error-log-share.json';
+            a.download = reproduction ? 'error-log-reproduction.json' : 'error-log-share.json';
             a.click();
         } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
     });
