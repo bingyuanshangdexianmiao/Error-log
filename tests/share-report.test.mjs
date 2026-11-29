@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { shareReportText, openShareReport } from '../scripts/share-report.mjs';
+
+const env = {
+    foundry: '14.370', system: { id: 'test', version: '3' },
+    modules: [{ id: 'enabled', active: true, version: '1' }, { id: 'disabled', active: false, version: '2' }],
+    logs: [{ timestamp: '12:00', type: 'console', level: 'error', count: 5, firstSeen: '12:00', lastSeen: '12:02', source: { id: 'demo' }, rawText: 'PRIVATE', content: [{
+        message: 'failed to render', stack: 'Error: failed to render\n    at render (file:///Users/PRIVATE/a.js:4:8)',
+        data: [{ url: 'https://PRIVATE', api_key: 'PRIVATE', Authorization: 'PRIVATE', filename: 'PRIVATE' }],
+        extras: ['D:\\Users\\PRIVATE dir\\a', '/home/PRIVATE/.env', '\\\\PRIVATE\\share', 'https://PRIVATE:pw@example.com/a?t=PRIVATE#PRIVATE', 'http%3A%2F%2FPRIVATE', 'token=PRIVATE', '{"nested":{"accessToken":"PRIVATE"}}'],
+        nested: { 'https://PRIVATE': 'ok' }
+    }] }]
+};
+
+test('默认仅启用模组，不含堆栈、原始副本或私密字段；保留聚合信息', () => {
+    const original = JSON.stringify(env);
+    const text = shareReportText(env);
+    assert.doesNotMatch(text, /PRIVATE|disabled|stack|rawText/i);
+    const { logs: [l], modules } = JSON.parse(text);
+    assert.deepEqual(modules.map(m => m.id), ['enabled']);
+    assert.deepEqual([l.count, l.firstSeen, l.lastSeen, l.source.id], [5, '12:00', '12:02', 'demo']);
+    assert.equal(l.content[0].message, 'failed to render');
+    assert.equal(JSON.stringify(env), original);
+});
+
+test('勾选堆栈和未启用模组，不会恢复敏感信息', () => {
+    const text = shareReportText(env, { includeStack: true, includeInactive: true });
+    assert.doesNotMatch(text, /PRIVATE/);
+    const report = JSON.parse(text);
+    assert.equal(report.modules.length, 2);
+    assert.match(report.logs[0].content[0].stack, /:4:8$/);
+});
+
+test('自由文本内堆栈、循环引用及特殊字段名安全处理', () => {
+    const item = JSON.parse('{"__proto__":{"pwd":"PRIVATE"}}');
+    item.self = item;
+    item.message = 'example\n    at PRIVATE (anonymous)';
+    const text = shareReportText({ ...env, logs: [{ content: item }] });
+    assert.doesNotMatch(text, /PRIVATE/);
+    assert.equal(JSON.parse(text).logs[0].content.message, 'example');
+});
+
+test('下载使用屏幕所示 JSON；勾选项更新预览后再下载', async t => {
+    const nodes = [];
+    class Element {
+        constructor(tag) { this.tag = tag; this.style = {}; this.handlers = {}; nodes.push(this); }
+        append() {} setAttribute() {} showModal() {}
+        addEventListener(name, cb) { this.handlers[name] = cb; }
+        click() { this.handlers.click?.(); }
+    }
+    t.mock.method(globalThis.URL, 'revokeObjectURL', () => {});
+    let result;
+    t.mock.method(globalThis.URL, 'createObjectURL', blob => { result = blob; return 'blob:local'; });
+    t.mock.method(globalThis, 'setTimeout', cb => cb());
+    globalThis.document = { createElement: tag => new Element(tag), createTextNode: s => s, body: new Element('body') };
+    t.after(() => { delete globalThis.document; });
+    openShareReport(env);
+    const preview = nodes.find(n => n.tag === 'textarea');
+    const download = nodes.find(n => n.tag === 'button');
+    const [inactive] = nodes.filter(n => n.type === 'checkbox');
+    download.click();
+    assert.equal(await result.text(), preview.value);
+    inactive.checked = true;
+    inactive.handlers.change();
+    assert.match(preview.value, /disabled/);
+    download.click();
+    assert.equal(await result.text(), preview.value);
+    assert.equal(nodes.at(-1).download, 'error-log-share.json');
+});

@@ -1,5 +1,7 @@
 import { LogStore } from './log-store.mjs';
 
+import { openShareReport } from './share-report.mjs';
+
 class ErrorCollector {
     constructor() {
         this.store = new LogStore();
@@ -562,6 +564,13 @@ class ErrorLogViewer extends Application {
             this.isRegexSearch = !this.isRegexSearch;
             this.render();
         });
+
+        html.find('button[name="share-report"]').click(() => openShareReport({
+            foundry: game.version,
+            system: game.system,
+            modules: Array.from(game.modules.values()),
+            logs: getFilteredLogs()
+        }));
 
         html.find('button[name="copy"]').click(() => {
             errorCollector.exportToClipboard(getFilteredLogs());

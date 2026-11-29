@@ -1,0 +1,108 @@
+// Standalone: no Foundry globals, network requests, storage, or clipboard writes.
+const OMIT = '[已脱敏]';
+const secretKey = /password|passwd|pwd|token|secret|authorization|credential|cookie|session|apikey|accesskey|privatekey|bearer|email|username|userid|worldid|headers|querystring/i;
+const locationKey = /path|url|uri$|href|filename|directory|hostname|address/i;
+const stackKey = /stack|backtrace|traceback|^frames$/i;
+// Deliberately redact the whole line, not just the apparent URL/path: spaces,
+// fragments, credentials and unusual path separators make guessing its end unsafe.
+const locationText = /[\\/]|\b(?:file|data|blob|mailto):|%(?:25)*(?:2f|5c)|\?[^\s#=]+=[^\s]*|\bwww\./i;
+const secretText = /\b(?:bearer\s+|(?:password|passwd|pwd|[\w-]*token|[\w-]*secret|api[_-]?key|authorization|cookie|session(?:id)?)["']?\s*[:=])|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i;
+const frameText = /^\s*(?:at\s+|(?:[^\s@]*@)(?:\S+:\/\/|\/)|Traceback \(most recent call last\))/i;
+const logFields = ['timestamp', 'type', 'level', 'content', 'count', 'first', 'last', 'firstSeen', 'lastSeen', 'source', 'sources'];
+
+function scrubString(value, includeStack) {
+    const lines = value.split(/\r\n?|\n/);
+    const clean = [];
+    for (const line of lines) {
+        if (!includeStack && frameText.test(line)) continue;
+        if (locationText.test(line) || secretText.test(line)) {
+            const pos = includeStack && frameText.test(line) && line.match(/:(\d{1,8}):(\d{1,8})\)?\s*$/);
+            clean.push(pos ? `    at ${OMIT}:${pos[1]}:${pos[2]}` : OMIT);
+        } else clean.push(line);
+    }
+    return clean.join('\n');
+}
+
+function scrub(value, includeStack, depth = 0, seen = new WeakSet()) {
+    if (typeof value === 'string') {
+        // Structured data may itself have been logged as JSON text.
+        if (depth < 12 && /^[\s]*[\[{]/.test(value)) {
+            let decoded;
+            try { decoded = JSON.parse(value); } catch { /* ordinary text */ }
+            if (decoded && typeof decoded === 'object') return scrub(decoded, includeStack, depth + 1, seen);
+        }
+        return scrubString(value, includeStack);
+    }
+    if (value === null || ['number', 'boolean'].includes(typeof value)) return value;
+    if (typeof value !== 'object' || depth >= 12 || seen.has(value)) return '[已省略]';
+    seen.add(value);
+    try {
+        if (Array.isArray(value)) return value.map(v => scrub(v, includeStack, depth + 1, seen));
+        const result = Object.create(null);
+        for (const [key, v] of Object.entries(value)) {
+            const normal = key.replace(/[^a-z0-9]/gi, '');
+            if ((!includeStack && stackKey.test(normal)) || /^raw(?:text|content)/i.test(normal)) continue;
+            const safeKey = scrubString(key, false);
+            result[safeKey] = secretKey.test(normal) || locationKey.test(normal) ? OMIT : scrub(v, includeStack, depth + 1, seen);
+        }
+        return result;
+    } finally { seen.delete(value); }
+}
+
+export function shareReportText({ foundry, system, modules, logs }, { includeInactive = false, includeStack = false } = {}) {
+    const report = {
+        foundry: scrub(foundry, false),
+        system: scrub({ id: system.id, version: system.version }, false),
+        modules: modules.filter(m => includeInactive || m.active).map(({ id, version, active }) => scrub({ id, version, active }, false)),
+        logs: logs.map(log => scrub(Object.fromEntries(logFields.filter(key => Object.hasOwn(log, key)).map(key => [key, log[key]])), includeStack))
+    };
+    return JSON.stringify(report, null, 2);
+}
+
+export function openShareReport(snapshot) {
+    const el = (tag, text) => {
+        const node = document.createElement(tag);
+        if (text) node.textContent = text;
+        return node;
+    };
+    const dialog = el('dialog');
+    dialog.setAttribute('aria-label', '分享诊断报告');
+    dialog.style.cssText = 'width:min(44rem,90vw);max-height:90vh;overflow:auto';
+    const checkbox = (label) => {
+        const field = el('label');
+        const input = el('input');
+        input.type = 'checkbox';
+        field.append(input, document.createTextNode(label));
+        dialog.append(field);
+        return input;
+    };
+    dialog.append(el('h2', '分享诊断报告'), el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'));
+    const inactive = checkbox('包含未启用模组');
+    const stack = checkbox('包含脱敏后的堆栈');
+    const preview = el('textarea');
+    preview.readOnly = true;
+    preview.setAttribute('aria-label', '将下载的 JSON 全文');
+    preview.style.cssText = 'display:block;width:100%;height:40vh;font-family:monospace';
+    const update = () => { preview.value = shareReportText(snapshot, { includeInactive: inactive.checked, includeStack: stack.checked }); };
+    inactive.addEventListener('change', update);
+    stack.addEventListener('change', update);
+    const download = el('button', '下载此预览（JSON）');
+    download.type = 'button';
+    download.addEventListener('click', () => {
+        const url = URL.createObjectURL(new Blob([preview.value], { type: 'application/json;charset=utf-8' }));
+        try {
+            const a = el('a');
+            a.href = url;
+            a.download = 'error-log-share.json';
+            a.click();
+        } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    });
+    const close = el('button', '关闭');
+    close.type = 'button';
+    close.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.append(preview, download, close);
+    update();
+    document.body.append(dialog);
+    dialog.showModal();
+}
