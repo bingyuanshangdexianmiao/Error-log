@@ -11,14 +11,6 @@ const operatingSystems = [
     ['ChromeOS', /\bCrOS\b/i], ['Windows', /\bWindows NT\b/i],
     ['macOS', /\bMacintosh\b/i], ['Linux', /\bLinux\b/i]
 ];
-// Only major/minor; do not infer a marketing version from e.g. Windows NT 10.0.
-const osVersionRules = {
-    Windows: /Windows NT (\d{1,3}(?:\.\d{1,3})?)/i,
-    macOS: /Mac OS X (\d{1,3}(?:[_.]\d{1,3})?)/i,
-    iOS: /(?:CPU(?: iPhone)? OS|iPhone OS) (\d{1,3}(?:[_.]\d{1,3})?)/i,
-    Android: /Android (\d{1,3}(?:\.\d{1,3})?)/i,
-    ChromeOS: /CrOS [^\s();]+ (\d{1,5}(?:\.\d{1,3})?)/i
-};
 const read = (obj, key) => { try { return obj?.[key]; } catch { return undefined; } };
 const token = (value, pattern) => typeof value === 'string' && value.length <= 64 && pattern.test(value) ? value : UNKNOWN;
 const version = value => token(value, /^\d[\w.+-]*$/);
@@ -35,12 +27,11 @@ export function collectEnvironment(game, navigator = read(globalThis, 'navigator
     const family = rules => typeof ua === 'string' && ua.length <= 4096
         ? rules.find(([, re]) => re.test(ua))?.[0] ?? UNKNOWN : UNKNOWN;
     const operatingSystem = family(operatingSystems);
-    const operatingSystemVersion = osVersionRules[operatingSystem]?.exec(ua)?.[1]?.replace('_', '.') ?? UNKNOWN;
     return {
         foundry: primary === UNKNOWN ? version(read(release, 'version')) : primary,
         foundryBuild: buildNumber(read(release, 'build')),
         system: {id: systemId(read(system, 'id')), version: version(read(system, 'version'))},
-        client: {browser: family(browsers), operatingSystem, operatingSystemVersion}
+        client: {browser: family(browsers), operatingSystem}
     };
 }
 
@@ -51,12 +42,10 @@ export function reportEnvironment(snapshot) {
     const system = {id: systemId(snapshot.system?.id), version: version(snapshot.system?.version)};
     const known = (value, rules) => rules.some(([family]) => family === value) ? value : UNKNOWN;
     const client = {browser: known(snapshot.client?.browser, browsers), operatingSystem: known(snapshot.client?.operatingSystem, operatingSystems)};
-    client.operatingSystemVersion = client.operatingSystem === UNKNOWN ? UNKNOWN : token(snapshot.client?.operatingSystemVersion, /^\d{1,5}(?:\.\d{1,3})?$/);
     const basis = (value, confidence) => value === UNKNOWN ? UNKNOWN : confidence;
     return {foundry, foundryBuild, system, client, environmentConfidence: {
         foundry: basis(foundry, 'reported'), foundryBuild: basis(foundryBuild, 'reported'),
         system: {id: basis(system.id, 'reported'), version: basis(system.version, 'reported')},
-        client: {browser: basis(client.browser, 'inferred'), operatingSystem: basis(client.operatingSystem, 'inferred'),
-            operatingSystemVersion: basis(client.operatingSystemVersion, 'ua-compatibility-version')}
+        client: {browser: basis(client.browser, 'inferred'), operatingSystem: basis(client.operatingSystem, 'inferred')}
     }};
 }

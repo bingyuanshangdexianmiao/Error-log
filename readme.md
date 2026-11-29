@@ -8,9 +8,27 @@
 
 [模组清单](module.json) 声明最低支持 Foundry VTT V13，验证版本为 V14。
 
-1. 在 GitHub 选择 **Code → Download ZIP** 后解压，或克隆仓库。
-2. 将包含 `module.json` 的目录命名为 `Error-log`，放入 Foundry 用户数据目录的 `Data/modules/`。最终路径应为 `Data/modules/Error-log/module.json`。
-3. 重启 Foundry，由 GM 进入世界并在「管理模组」中启用 **Error Log**。玩家点击游戏内的悬浮日志按钮即可打开查看器。
+**推荐：通过清单安装。** 在 Foundry 启动设置页打开「附加模组 → 安装模组」，把下面的地址粘贴到 **Manifest URL（清单地址）** 后点「安装」。这是稳定地址，无需随版本更换。进入世界后，由 GM 在「管理模组」中启用 **Error Log**。
+
+```text
+https://github.com/bingyuanshangdexianmiao/Error-log/releases/latest/download/module.json
+```
+
+**手动安装或锁定版本：** 从 [v1.0.2 发布页](https://github.com/bingyuanshangdexianmiao/Error-log/releases/tag/v1.0.2) 的 **Assets** 下载 [Error-log.zip](https://github.com/bingyuanshangdexianmiao/Error-log/releases/download/v1.0.2/Error-log.zip)，而不是 GitHub 自动生成的 *Source code (zip)*。将压缩包内容解压至 Foundry 用户数据目录下的 `Data/modules/Error-log/`；以 `Data/modules/Error-log/module.json` 存在为准，不要多套一层文件夹。重启 Foundry，然后在世界中启用模组。
+
+## 查看器：哪个按钮做什么？
+
+点击可拖动的**悬浮虫形按钮**，或从游戏设置侧栏点「查看错误日志」。GM 还可以从场景的 Token 工具栏打开自己的日志。玩家要查自己的问题，请在自己的客户端操作，不要让 GM 在另一端清空记录。
+
+| 按钮或操作 | 何时使用 |
+| --- | --- |
+| **悬浮按钮** | 单击打开；未锁定时可以拖动，在模组设置中可锁定位置；右键可清空本机日志。 |
+| **错误 / 警告 / 信息**，搜索框，**`.*`** | 切换级别后搜关键词，例如 `Failed to fetch`；想同时找几种错误，点 `.*` 切到正则，输入 `TypeError\|ReferenceError`。 |
+| **展开原文（N 行）**，点击源码位置 | 读摘要不够时展开对象或堆栈。点击高亮的 `main.js:42:8` 可复制文件位置，而不是复制整组日志。 |
+| **屏蔽**、**屏蔽规则**、**重置** | 对已知的重复噪声点「屏蔽」；到「屏蔽规则」查看或调整规则。「重置」清的是规则，不是已收录的日志。 |
+| **从现在开始复现** → **导出复现报告** | 操作前点标记，操作后看所有级别的新增记录，不必清空旧日志。若第一次没重现，可点「重新标记」。 |
+| **分享报告** / **复制** / **导出 JSON** / **导出 TXT** | 给作者看首选「分享报告」，先看脱敏预览。「复制」和普通导出用于自己排查，不会额外脱敏。 |
+| **清除筛选** / **清空全部** | 前者删除当前筛选命中的日志组，而不是重置搜索框；后者删除当前客户端全部日志并结束复现标记。 |
 
 ## 遇到问题：先标记，再重做一次
 
@@ -40,7 +58,7 @@
 | --- | --- |
 | 游戏环境 | FVTT 版本及可用构建号、当前游戏系统的 ID 和版本。游戏系统指世界使用的规则系统，不是电脑操作系统。 |
 | 模组清单 | 模组 ID、版本和启用状态。**默认只列已启用模组**，可在预览中勾选包含未启用模组。 |
-| 客户端设备环境 | 在本地读取浏览器的 User-Agent，推断浏览器名称、操作系统名称和公开的系统兼容版本。**默认包含，可取消**；不写入完整 User-Agent、设备型号或硬件标识。无法判断的字段写为 `unknown`，并标注信息来源。例如 Windows NT `10.0` 不能区分 Windows 10 和 11。 |
+| 客户端设备环境 | 在本地读取浏览器的 User-Agent，仅推断浏览器名称和操作系统名称（如 Windows），不解析、保存或导出操作系统版本。**默认包含，可取消**；不写入完整 User-Agent、设备型号或硬件标识。无法判断的字段写为 `unknown`，并标注信息来源。 |
 | 报告范围与统计 | 报告格式版本、生成时间、所选范围、各级别发生次数、类别的组数与次数、保留和淘汰情况、可用时间区间。普通分享记录所选级别、是否使用搜索及正则模式，**不写实际搜索词**；复现报告记录标记时间和缺失次数。 |
 | 日志正文 | 所选范围内各组的脱敏内容、摘要、类别、来源、次数与时间。**默认不附堆栈**，可选择包含脱敏后的堆栈。摘要和复现顺序卡使用当前预览允许分享的内容生成，默认不会通过摘要还原敏感值。 |
 
@@ -67,6 +85,27 @@
 - **看见 `…[截断]`，表示内容未被完整保存。** 单条内容的紧凑 JSON 上限为 16,384 个 UTF-16 单元；单段字符串最多 4,096 个单元，最多展开 6 层，每个对象或数组最多保留 32 项。原始控制台输出不受影响；仅在截断部分不同的记录可能合并，导出无法恢复省略内容。
 - **控制噪声和保留量。** 默认保留最近出现的 1,000 组，客户端可设为 100–10,000 组；满额时先淘汰最久未出现的一组。文本或正则屏蔽规则只影响后续采集，不删除旧记录。「清除筛选」只清当前匹配组，「清空全部」会移除全部日志。
 
-## 开发与验证
+## 开发、验证与发布维护
 
-本项目无需构建。安装 Node.js 后，在仓库根目录运行 `node --test`，可验证采集预算、分组与复现计数、分类摘要、报告环境字段和脱敏导出。模组入口为 [main.js](scripts/main.js)；核对报告具体写入哪些字段，可查看[环境信息处理](scripts/report-environment.mjs)和[分享报告生成逻辑](scripts/share-report.mjs)。
+本项目无需构建。安装 Node.js 后，在仓库根目录运行：
+
+```bash
+node --test
+```
+
+提交前应确认测试通过、`git diff --check` 无输出，并检查 `module.json` 的版本号与 README 中的安装链接一致。模组入口为 [main.js](scripts/main.js)；核对报告具体写入哪些字段，可查看[环境信息处理](scripts/report-environment.mjs)和[分享报告生成逻辑](scripts/share-report.mjs)。
+
+仓库的 CI 会在推送和 Pull Request 时运行测试；发布前请先在本地完成同一组 `node --test`。正式发布使用版本标签（例如 `v1.0.2`）：先更新 `module.json` 的 `version`，提交并推送 `main`，再创建并推送标签：
+
+```bash
+git tag v1.0.2
+git push origin v1.0.2
+```
+
+标签工作流会校验版本号、运行测试，并生成 GitHub Release 附件 `Error-log.zip` 和稳定清单 `module.json`。Foundry 用户应使用下面这个不随版本改变的清单地址；需要固定版本时再从对应标签的 Release Assets 下载附件：
+
+```text
+https://github.com/bingyuanshangdexianmiao/Error-log/releases/latest/download/module.json
+```
+
+维护者发布新版本时，必须同时检查：标签版本、`module.json` 版本、Release 附件名称 `Error-log.zip`，以及 README 中的安装示例是否仍然有效。

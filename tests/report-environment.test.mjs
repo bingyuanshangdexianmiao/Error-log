@@ -4,22 +4,24 @@ import {collectEnvironment, reportEnvironment, REPORT_VERSION} from '../scripts/
 import {shareContext} from '../scripts/share-context.mjs';
 import {shareReportText} from '../scripts/share-report.mjs';
 
-test('只读取 UA 的客户端族与 OS 兼容版本，不采集型号、完整 UA 或硬件', () => {
+test('只根据 UA 识别浏览器和操作系统名称，不采集型号、完整 UA 或硬件', () => {
     const cases = [
-        ['Mozilla/5.0 (Windows NT 10.0; PRIVATE) Chrome/131.3.4.5 Safari/537.36 Edg/131.77', 'Edge', 'Windows', '10.0'],
-        ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.1 Safari/605.1', 'Safari', 'macOS', '10.15'],
-        ['Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) FxiOS/120.1 Safari/605.1', 'Firefox', 'iOS', '17.2'],
-        ['Mozilla/5.0 (Linux; Android 13; PRIVATE) Chrome/120.1.2.3', 'Chrome/Chromium', 'Android', '13'],
-        ['Mozilla/5.0 (X11; Linux x86_64) Chrome/124.1.2.3 Electron/31.0.1', 'Electron', 'Linux', 'unknown']
+        ['Mozilla/5.0 (Windows NT 10.0; PRIVATE) Chrome/131.3.4.5 Safari/537.36 Edg/131.77', 'Edge', 'Windows'],
+        ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17.1 Safari/605.1', 'Safari', 'macOS'],
+        ['Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) FxiOS/120.1 Safari/605.1', 'Firefox', 'iOS'],
+        ['Mozilla/5.0 (Linux; Android 13; PRIVATE) Chrome/120.1.2.3', 'Chrome/Chromium', 'Android'],
+        ['Mozilla/5.0 (X11; Linux x86_64) Chrome/124.1.2.3 Electron/31.0.1', 'Electron', 'Linux']
     ];
-    for (const [userAgent, browser, operatingSystem, operatingSystemVersion] of cases) {
+    for (const [userAgent, browser, operatingSystem] of cases) {
         const reads = [];
         const navigator = new Proxy({userAgent}, {get(obj, key) { reads.push(key); return obj[key]; }});
-        const env = reportEnvironment(collectEnvironment({}, navigator));
-        assert.deepEqual(env.client, {browser, operatingSystem, operatingSystemVersion});
+        const snapshot = collectEnvironment({}, navigator);
+        assert.deepEqual(snapshot.client, {browser, operatingSystem});
+        const env = reportEnvironment({...snapshot, client:{...snapshot.client, operatingSystemVersion:"10.0"}});
+        assert.deepEqual(env.client, {browser, operatingSystem});
         assert.deepEqual(reads, ['userAgent']);
         assert.equal(env.environmentConfidence.client.browser, 'inferred');
-        assert.equal(env.environmentConfidence.client.operatingSystemVersion, operatingSystemVersion === 'unknown' ? 'unknown' : 'ua-compatibility-version');
+        assert.deepEqual(env.environmentConfidence.client, {browser:'inferred', operatingSystem:'inferred'});
         assert.doesNotMatch(JSON.stringify(env), /PRIVATE|x86_64|Mozilla|131\.3\.4\.5|Intel/);
     }
 });
@@ -27,7 +29,7 @@ test('只读取 UA 的客户端族与 OS 兼容版本，不采集型号、完整
 test('不猜构建，不将未知或损坏环境值写入报告', () => {
     const env = reportEnvironment(collectEnvironment({version: '14.370', system: {id: 'https://PRIVATE'}}, {get userAgent(){throw Error('blocked');}}));
     assert.equal(env.foundryBuild, 'unknown'); assert.equal(env.system.id, 'unknown');
-    assert.deepEqual(env.client, {browser:'unknown', operatingSystem:'unknown', operatingSystemVersion:'unknown'});
+    assert.deepEqual(env.client, {browser:'unknown', operatingSystem:'unknown'});
     assert.equal(env.environmentConfidence.foundryBuild, 'unknown');
     const text = shareReportText({foundry: {foo:'PRIVATE'}, client: {browser:'PRIVATE', operatingSystem:'PRIVATE', hardware:'PRIVATE'}, modules:[], logs:[]});
     assert.doesNotMatch(text, /PRIVATE|hardware/);

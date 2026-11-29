@@ -168,7 +168,7 @@ export function openShareReport(snapshot) {
     dialog.append(el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'), options);
     const inactive = checkbox('包含未启用模组');
     const stack = checkbox('包含堆栈（同样遵循脱敏选项）');
-    const client = checkbox('包含浏览器和操作系统信息（版本为浏览器声明值）');
+    const client = checkbox('包含浏览器和操作系统名称');
     client.checked = true;
     const raw = checkbox('允许此次报告包含未脱敏的日志值');
     raw.checked = false;
