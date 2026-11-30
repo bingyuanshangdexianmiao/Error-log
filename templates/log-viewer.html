@@ -79,7 +79,10 @@
         </article>
         {{else}}
         <div class="log-empty">
-            {{#if searchQuery}}没有匹配的记录{{else}}暂无记录{{/if}}
+            {{#if searchQuery}}没有匹配的记录{{else}}
+            <strong>暂无记录</strong>
+            <p>复现问题后回来查看自动采集的日志。可从设置侧栏的「Error Log · 查看错误日志」或悬浮按钮重新打开。</p>
+            {{/if}}
         </div>
         {{/each}}
     </div>

@@ -88,30 +88,44 @@ test('自由文本内堆栈、循环引用及特殊字段名安全处理', () =>
     assert.equal(JSON.parse(text).logs[0].content.message, 'example');
 });
 
-test('下载使用屏幕所示 JSON；勾选项更新预览后再下载', async t => {
+function mockShareDialog(t, { clickLink = () => {} } = {}) {
     const nodes = [];
     class Element {
-        constructor(tag) { this.tag = tag; this.style = {}; this.handlers = {}; nodes.push(this); }
-        append() {} setAttribute() {} showModal() {}
+        constructor(tag) { this.tag = tag; this.handlers = {}; this.attrs = {}; this.textContent = ''; nodes.push(this); }
+        append() {} showModal() {}
+        setAttribute(name, value) { this.attrs[name] = value; }
         addEventListener(name, cb) { this.handlers[name] = cb; }
-        click() { this.handlers.click?.(); }
+        click() { if (this.tag === 'a') clickLink(); else this.handlers.click?.(); }
     }
-    t.mock.method(globalThis.URL, 'revokeObjectURL', () => {});
-    let result;
-    t.mock.method(globalThis.URL, 'createObjectURL', blob => { result = blob; return 'blob:local'; });
-    t.mock.method(globalThis, 'setTimeout', cb => cb());
     globalThis.document = { createElement: tag => new Element(tag), createTextNode: s => s, body: new Element('body') };
     t.after(() => { delete globalThis.document; });
     openShareReport(env);
-    const preview = nodes.find(n => n.tag === 'textarea');
-    const download = nodes.find(n => n.tag === 'button');
+    return {
+        nodes,
+        preview: nodes.find(n => n.tag === 'textarea'),
+        download: nodes.find(n => n.textContent === '下载 JSON'),
+        status: nodes.find(n => n.attrs.role === 'status')
+    };
+}
+
+test('下载使用屏幕所示 JSON；勾选项更新预览后再下载', async t => {
+    const {nodes, preview, download, status} = mockShareDialog(t);
+    const revoke = t.mock.method(URL, 'revokeObjectURL', () => {});
+    let result;
+    t.mock.method(URL, 'createObjectURL', blob => { result = blob; return 'blob:local'; });
+    t.mock.method(globalThis, 'setTimeout', cb => cb());
+    assert.equal(status.attrs['aria-live'], 'polite');
+    assert.equal(status.attrs['aria-atomic'], 'true');
+    assert.equal(status.textContent, '');
     const [inactive, , , raw] = nodes.filter(n => n.type === 'checkbox');
     const warning = nodes.find(n => n.tag === 'p' && n.textContent?.includes('真实 IP'));
     assert.equal(raw.checked,false); assert.equal(warning.hidden,true);
     raw.checked = true; raw.handlers.change();
     assert.equal(warning.hidden,false); assert.match(preview.value,/PRIVATE/);
     download.click(); assert.equal(await result.text(), preview.value);
+    assert.match(status.textContent, /已请求浏览器下载 JSON/);
     raw.checked = false; raw.handlers.change();
+    assert.equal(status.textContent, '');
     assert.equal(warning.hidden,true); assert.doesNotMatch(preview.value,/PRIVATE/);
     download.click();
     assert.equal(await result.text(), preview.value);
@@ -129,4 +143,42 @@ test('下载使用屏幕所示 JSON；勾选项更新预览后再下载', async 
     download.click();
     assert.equal(await result.text(), preview.value);
     assert.equal(nodes.at(-1).download, 'error-log-share.json');
+    assert.deepEqual(revoke.mock.calls.map(call => call.arguments), [['blob:local'], ['blob:local'], ['blob:local']]);
+});
+
+test('下载失败显示可读提示，不泄露异常细节；重试成功覆盖错误', async t => {
+    let failUrl = true;
+    let failClick = true;
+    let result;
+    const {preview, download, status} = mockShareDialog(t, {clickLink() {
+        if (failClick) throw Error('PRIVATE_CLICK');
+    }});
+    t.mock.method(URL, 'createObjectURL', blob => {
+        if (failUrl) throw Error('PRIVATE_URL');
+        result = blob;
+        return 'blob:local';
+    });
+    const revoke = t.mock.method(URL, 'revokeObjectURL', () => {});
+    const pending = [];
+    t.mock.method(globalThis, 'setTimeout', cb => pending.push(cb));
+    const assertFailure = () => {
+        assert.doesNotThrow(() => download.click());
+        assert.match(status.textContent, /无法发起 JSON 下载.*重试.*复制上方预览/);
+        assert.doesNotMatch(status.textContent, /PRIVATE/);
+        assert.match(status.className, /\bis-error\b/);
+    };
+    const initialPreview = preview.value;
+    assertFailure();
+    assert.equal(pending.length, 0);
+    failUrl = false;
+    assertFailure();
+    assert.equal(pending.length, 1);
+    pending.shift()();
+    assert.deepEqual(revoke.mock.calls[0].arguments, ['blob:local']);
+    failClick = false;
+    download.click();
+    assert.match(status.textContent, /已请求浏览器下载 JSON/);
+    assert.doesNotMatch(status.className, /\bis-error\b/);
+    assert.equal(preview.value, initialPreview);
+    assert.equal(await result.text(), initialPreview);
 });

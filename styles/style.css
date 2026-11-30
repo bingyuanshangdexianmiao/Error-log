@@ -540,6 +540,14 @@ dialog.error-log-share :focus-visible,
     font-size: 13px;
 }
 
+.error-log-layout .log-empty strong {
+    color: var(--el-text);
+}
+
+.error-log-layout .log-empty p {
+    color: var(--el-muted);
+}
+
 /* Bottom bar */
 .error-log-layout .log-footer {
     display: flex;
@@ -725,6 +733,18 @@ dialog.error-log-share .share-primary:hover {
     min-width: 68px;
 }
 
+/* Settings sidebar launcher (use Foundry's own themed button styles). */
+.error-log-settings-entry {
+    display: grid;
+    gap: 4px;
+    padding: 6px 0;
+}
+
+.error-log-settings-entry p {
+    margin: 0;
+    font-size: 0.9em;
+}
+
 /* Floating launcher */
 #error-log-display {
     position: fixed;
@@ -743,6 +763,32 @@ dialog.error-log-share .share-primary:hover {
     backdrop-filter: blur(4px);
     z-index: 100;
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+#error-log-display[data-position-locked="false"] {
+    cursor: move;
+}
+
+#error-log-display[data-position-locked="true"] {
+    cursor: pointer;
+}
+
+#error-log-display .log-lock {
+    display: none;
+    position: absolute;
+    bottom: 2px;
+    left: 2px;
+    padding: 2px;
+    border-radius: 3px;
+    background: var(--el-inset);
+    color: var(--el-accent);
+    font-size: 9px;
+    line-height: 1;
+    pointer-events: none;
+}
+
+#error-log-display[data-position-locked="true"] .log-lock {
+    display: block;
 }
 
 #error-log-display:hover {
@@ -855,6 +901,16 @@ dialog.error-log-share textarea {
     color: var(--el-text);
     font: 12.5px/1.5 var(--el-mono);
     resize: vertical;
+}
+
+dialog.error-log-share .share-download-status {
+    min-height: 1.5em;
+    margin: 8px 0 0;
+    color: var(--el-text);
+}
+
+dialog.error-log-share .share-download-status.is-error {
+    color: var(--el-error);
 }
 
 dialog.error-log-share .share-actions {

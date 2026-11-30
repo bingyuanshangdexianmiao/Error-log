@@ -182,9 +182,19 @@ export function openShareReport(snapshot) {
     preview.setAttribute('aria-label', '将下载的 JSON 全文');
     preview.className = 'error-log-share-preview';
     const overview = el('p');
+    const status = el('p');
+    status.className = 'share-download-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.setAttribute('aria-atomic', 'true');
+    const setStatus = (message, failed = false) => {
+        status.className = failed ? 'share-download-status is-error' : 'share-download-status';
+        status.textContent = message;
+    };
     const timelineCard = reproduction ? el('section') : null;
     if (timelineCard) dialog.append(timelineCard);
     const update = () => {
+        setStatus('');
         warning.hidden = !raw.checked;
         const report = buildShareReport(stableSnapshot, { includeInactive: inactive.checked, includeStack: stack.checked, includeClient: client.checked, allowUnredacted: raw.checked });
         const leading = report.categories.slice(0, 3).map(c => `${c.category}（${c.groupCount} 组，${c.occurrences} 次）`);
@@ -213,13 +223,20 @@ export function openShareReport(snapshot) {
     download.type = 'button';
     download.className = 'share-primary';
     download.addEventListener('click', () => {
-        const url = URL.createObjectURL(new Blob([preview.value], { type: 'application/json;charset=utf-8' }));
+        let url;
         try {
+            url = URL.createObjectURL(new Blob([preview.value], { type: 'application/json;charset=utf-8' }));
             const a = el('a');
             a.href = url;
             a.download = reproduction ? 'error-log-reproduction.json' : 'error-log-share.json';
             a.click();
-        } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+            // A browser-managed download does not expose whether it was saved.
+            setStatus('已请求浏览器下载 JSON，请查看浏览器的下载记录。');
+        } catch {
+            setStatus('无法发起 JSON 下载。请重试，或手动复制上方预览。', true);
+        } finally {
+            if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
     });
     const close = el('button', '关闭');
     close.type = 'button';
@@ -228,7 +245,7 @@ export function openShareReport(snapshot) {
     actions.className = 'share-actions';
     actions.append(download, close);
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
-    dialog.append(overview, preview, actions);
+    dialog.append(overview, preview, actions, status);
     update();
     document.body.append(dialog);
     dialog.showModal();

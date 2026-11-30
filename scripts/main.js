@@ -5,7 +5,7 @@ import { openShareReport } from './share-report.mjs';
 import { shareContext } from './share-context.mjs';
 import { formatLogItem, populateRuleList, setToastContent } from './safe-display.mjs';
 import { findLogMatch, readingView } from './log-reading.mjs';
-import { addSceneTools, addSettingsButton } from './ui-entries.mjs';
+import { addSceneTools, addSettingsButton, registerViewerKeybinding, updateFloatingLock } from './ui-entries.mjs';
 
 class ErrorCollector {
     constructor() {
@@ -620,19 +620,18 @@ console.log("Error-Log | Module Loaded");
 const errorCollector = new ErrorCollector();
 const logViewer = new ErrorLogViewer();
 errorCollector.setViewer(logViewer);
+const openViewer = () => logViewer.render(true);
 
 Hooks.on('init', () => {
+    registerViewerKeybinding(game, openViewer);
     game.settings.register("Error-log", "lockPosition", {
         name: "锁定图标位置",
-        hint: "禁止拖动错误日志的悬浮图标。",
+        hint: "禁止拖动 Error Log 的悬浮按钮；锁定后仍可点击打开查看器。",
         scope: "client",
         config: true,
         type: Boolean,
         default: false,
-        onChange: (value) => {
-             const widget = document.getElementById("error-log-display");
-             if(widget) widget.style.cursor = value ? "pointer" : "move";
-        }
+        onChange: value => updateFloatingLock(document.getElementById('error-log-display'), value)
     });
 
     game.settings.register("Error-log", "iconPosition", {
@@ -667,10 +666,10 @@ Hooks.on('ready', () => {
     const bugDiv = document.createElement('button');
     bugDiv.type = 'button';
     bugDiv.id = 'error-log-display';
-    bugDiv.style.cursor = isLocked ? 'pointer' : 'move';
-    // Static, self-contained event-list icon; no log data is parsed as markup.
-    bugDiv.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M7 9l2.5 2.5L7 14m5 1h5"/></svg><span class="log-counter" aria-hidden="true"></span>';
-    bugDiv.title = '打开错误日志；右键清空，未锁定时可拖动';
+    // Static, self-contained icons; no log data is parsed as markup.
+    bugDiv.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M7 9l2.5 2.5L7 14m5 1h5"/></svg>'
+        + '<span class="log-lock" aria-hidden="true"><i class="fas fa-lock"></i></span><span class="log-counter" aria-hidden="true"></span>';
+    updateFloatingLock(bugDiv, isLocked);
 
     if (savedPos.top) bugDiv.style.top = savedPos.top;
     if (savedPos.left) bugDiv.style.left = savedPos.left;
@@ -735,7 +734,7 @@ Hooks.on('ready', () => {
     });
     
     bugDiv.addEventListener('click', e => {
-        if (!e.detail || !hasMoved) logViewer.render(true);
+        if (!e.detail || !hasMoved) openViewer();
         hasMoved = false;
     });
     bugDiv.addEventListener('contextmenu', (e) => {
@@ -748,7 +747,6 @@ Hooks.on('ready', () => {
     errorCollector.updateUI();
 });
 
-const openViewer = () => logViewer.render(true);
 Hooks.on('getSceneControlButtons', controls => {
     addSceneTools(controls, game.user.isGM, openViewer, () => errorCollector.clearLogs());
 });
