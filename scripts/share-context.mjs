@@ -18,7 +18,7 @@ export function shareContext(game, viewer, collector, reproduction = null) {
         modules: Array.from(game.modules.values(), ({id, version, active}) => ({id, version, active})),
         logs,
         summary: {counts, totalCount, groupCount: logs.length},
-        scope: reproduction ? {kind: 'reproduction', startedAt: reproduction.startedAt, lostCount: reproduction.lostCount} : {activeTab: viewer.activeTab, hasSearchQuery: Boolean(viewer.searchQuery), isRegexSearch: viewer.isRegexSearch},
+        scope: reproduction ? {kind: 'reproduction', startedAt: reproduction.startedAt, ...(reproduction.stoppedAt ? {stoppedAt: reproduction.stoppedAt} : {}), lostCount: reproduction.lostCount} : {activeTab: viewer.activeTab, hasSearchQuery: Boolean(viewer.searchQuery), isRegexSearch: viewer.isRegexSearch},
         retainedGroups: store.groups.size,
         evicted: store.evicted,
         retentionLimit: store.maxLogs

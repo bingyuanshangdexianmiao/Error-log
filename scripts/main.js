@@ -436,6 +436,8 @@ class ErrorLogViewer extends Application {
 
     getData() {
         const allLogs = errorCollector.logs;
+        const marker = errorCollector.store.marker;
+        const formatTime = time => new Date(time).toLocaleTimeString('zh-CN', {hour12: false});
         const counts = { error: 0, warning: 0, info: 0 };
         allLogs.forEach(l => { if (counts[l.level] !== undefined) counts[l.level]++; });
 
@@ -461,11 +463,14 @@ class ErrorLogViewer extends Application {
                 location: l.location,
                 count: l.count, isMulti: l.count > 1, firstSeen: l.firstSeen, lastSeen: l.lastSeen,
                 sources: l.sources.join('、'),
+                sourceEvidence: l.sourceEvidence || [],
+                evidence: l.evidence || {signal: null, confidence: 'none', basis: 'message'},
                 ...readingView(l, this.searchQuery && this._matches.get(l)),
                 rowId: this._rowIds.get(l), expanded: this._expanded.has(l),
                 rawTextContent: l.rawText 
             })),
-            reproductionTime: errorCollector.store.marker && new Date(errorCollector.store.marker.startedAt).toLocaleTimeString('zh-CN', {hour12: false}),
+            reproductionTime: marker ? formatTime(marker.startedAt) : null,
+            reproductionStoppedTime: marker?.stoppedAt ? formatTime(marker.stoppedAt) : null,
             invalidSearch: this.invalidSearch,
             evicted: errorCollector.store.evicted,
             counts: counts,
@@ -499,6 +504,7 @@ class ErrorLogViewer extends Application {
             else if (active.matches('.ignore-btn')) next = row?.querySelector('.ignore-btn');
             else if (active.matches('.source-copy')) next = Array.from(row?.querySelectorAll('.source-copy') ?? []).find(el => el.textContent === active.textContent);
         }
+        if (!next && active.name === 'stop-reproduction') next = root.querySelector('button[name="reproduction-report"]');
         next ??= root.querySelector('.log-container');
         next?.focus({preventScroll: true});
         if (active.name === 'search' && next?.type === 'search') next.setSelectionRange(active.selectionStart, active.selectionEnd);
@@ -518,9 +524,12 @@ class ErrorLogViewer extends Application {
         });
 
         html.find('button[name="start-reproduction"]').click(() => {
-            if (errorCollector.store.marker && !window.confirm('替换复现起点？之前的日志仍会保留。')) return;
+            if (errorCollector.store.marker && !window.confirm('替换本次复现？之前的日志仍会保留，但本次复现报告将被替换。')) return;
             errorCollector.store.startReproduction();
             this.render();
+        });
+        html.find('button[name="stop-reproduction"]').click(() => {
+            if (errorCollector.store.stopReproduction()) this.render();
         });
         html.find('button[name="reproduction-report"]').click(() => {
             const run = errorCollector.store.reproductionSnapshot();

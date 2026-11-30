@@ -475,6 +475,12 @@ dialog.error-log-share :focus-visible,
     cursor: text;
 }
 
+.error-log-layout .log-evidence {
+    color: var(--el-muted);
+    font-size: 11px;
+    margin-left: 6px;
+}
+
 .error-log-layout .log-disclosure {
     margin-top: 4px;
     min-height: 22px;

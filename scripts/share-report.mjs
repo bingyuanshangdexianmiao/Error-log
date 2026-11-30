@@ -90,7 +90,8 @@ function snapshotMeta(snapshot) {
         reportType: 'share',
         generatedAt: snapshot.generatedAt || new Date().toISOString(),
         scope: scope.kind === 'reproduction' ? {
-            kind: 'reproduction', startedAt: scrub(scope.startedAt, false), lostCount: scope.lostCount
+            kind: 'reproduction', startedAt: scrub(scope.startedAt, false),
+            ...(scope.stoppedAt ? {stoppedAt: scrub(scope.stoppedAt, false)} : {}), lostCount: scope.lostCount
         } : {
             activeTab: scrub(scope.activeTab, false),
             isRegexSearch: Boolean(scope.isRegexSearch),
@@ -161,8 +162,9 @@ export function openShareReport(snapshot) {
     dialog.append(el('h2', title));
     if (reproduction) {
         const {groupCount, totalCount} = stableSnapshot.summary;
-        const {lostCount} = stableSnapshot.scope;
-        dialog.append(el('p', `标记后全部级别：保留 ${groupCount} 组，共新增 ${totalCount} 次。` +
+        const {lostCount, stoppedAt} = stableSnapshot.scope;
+        const range = stoppedAt ? '标记至停止（全部级别）' : '标记后全部级别';
+        dialog.append(el('p', `${range}：保留 ${groupCount} 组，共新增 ${totalCount} 次。` +
             (lostCount ? `另有 ${lostCount} 次因清理或淘汰未计入。` : '')));
     }
     dialog.append(el('p', '仅本地生成。以下就是下载内容；请自行确认自由文本中没有私密信息。'), options);

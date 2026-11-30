@@ -48,6 +48,25 @@ test('淘汰/筛选清理后只保留丢失次数；同组重新出现不会复�
     store.clear(null); assert.equal(store.reproductionSnapshot(), null); assert.equal(store.logs.length, 0);
 });
 
+test('手动停止冻结本次快照，后续日志与淘汰不改变导出的统计', () => {
+    const store = new LogStore(); store.maxLogs = 2;
+    assert.equal(store.stopReproduction(at(0)), false);
+    store.startReproduction(at(1));
+    add(store, 'evicted', 2); add(store, 'repeat', 3); add(store, 'warning', 4, 'warning');
+    assert.equal(store.stopReproduction(at(5)), true);
+    const frozen = store.reproductionSnapshot();
+    assert.equal(store.stopReproduction(at(6)), false);
+    add(store, 'repeat', 6); add(store, 'new', 7); store.clear([store.logs[0]]);
+    assert.deepEqual(store.reproductionSnapshot(), frozen);
+    const report = JSON.parse(shareReportText(shareContext({modules:new Map()}, {}, {store}, frozen)));
+    assert.equal(report.scope.stoppedAt, at(5).toISOString());
+    assert.equal(report.scope.lostCount, 1);
+    assert.equal(report.summary.totalCount, 2);
+    assert.equal(report.logs[0].lastSeen, at(3).toISOString());
+    store.startReproduction(at(8));
+    assert.deepEqual(store.reproductionSnapshot(), {startedAt:at(8).toISOString(), lostCount:0, logs:[]});
+});
+
 test('顺序卡只排列保留的异常；同毫秒跨过第三组仍标并列；无可靠时间则不猜', () => {
     const scope = {kind:'reproduction',startedAt:at(10).toISOString(),lostCount:3};
     const row = (content, ms, level='warning') => ({level,content,count:2,firstSeen:ms == null ? undefined : at(ms).toISOString()});

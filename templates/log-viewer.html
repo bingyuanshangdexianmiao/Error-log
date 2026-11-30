@@ -33,7 +33,12 @@
     <div class="reproduction-actions" role="group" aria-label="复现诊断">
         <button type="button" name="start-reproduction" title="保留已有日志，只统计起点之后的新增次数">{{#if reproductionTime}}重新标记{{else}}从现在开始复现{{/if}}</button>
         {{#if reproductionTime}}
-        <span role="status">已标记 {{reproductionTime}} · 重做操作后导出</span>
+        {{#if reproductionStoppedTime}}
+        <span role="status">已停止 {{reproductionStoppedTime}} · 可导出本次报告</span>
+        {{else}}
+        <span role="status">复现中 · {{reproductionTime}} 开始</span>
+        <button type="button" name="stop-reproduction" title="结束本次统计，保留日志和复现报告">停止复现</button>
+        {{/if}}
         <button type="button" name="reproduction-report" title="预览标记后所有级别的脱敏报告，不受搜索影响">导出复现报告</button>
         {{/if}}
     </div>
@@ -64,13 +69,13 @@
                 <span class="log-repeat {{#if this.isMulti}}is-multi{{/if}}" title="首次 {{this.firstSeen}} · 最近 {{this.lastSeen}}">×{{this.count}}</span>
                 <button type="button" class="ignore-btn" title="屏蔽后续相同消息" data-text="{{this.rawTextContent}}">屏蔽</button>
             </div>
-            <div class="log-overview"><span class="log-category" title="根据消息文本预分类，不代表故障归因">{{this.category}}</span>{{#unless this.same}}<span class="log-summary" aria-label="摘要">{{this.summary}}</span>{{/unless}}</div>
+            <div class="log-overview"><span class="log-category" title="根据有限消息线索分类，不代表故障归因">{{this.category}}</span>{{#if this.evidence.signal}}<span class="log-evidence" title="分类依据：{{this.evidence.basis}}">依据：{{this.evidence.signal}}</span>{{/if}}{{#unless this.same}}<span class="log-summary" aria-label="摘要">{{this.summary}}</span>{{/unless}}</div>
             {{#if this.fold}}
             <button type="button" class="log-disclosure" data-lines="{{this.lines}}" aria-expanded="{{this.expanded}}" aria-controls="error-log-body-{{this.rowId}}">{{#if this.expanded}}收起{{else}}展开{{/if}}原文（{{this.lines}} 行）</button>
             {{#if this.hint}}<div class="log-match" {{#if this.expanded}}hidden{{/if}}>{{this.hint}}</div>{{/if}}
             {{/if}}
             <div id="error-log-body-{{this.rowId}}" class="log-body" aria-label="原文" {{#if this.fold}}{{#unless this.expanded}}hidden{{/unless}}{{/if}}>{{#each this.parts}}{{#if source}}<button type="button" class="source-copy" title="点击复制源码位置"><span class="source-ref">{{text}}</span></button>{{else}}{{text}}{{/if}}{{/each}}</div>
-            {{#if this.sources}}<div class="log-sources">涉及：<span>{{this.sources}}</span></div>{{/if}}
+            {{#if this.sources}}<div class="log-sources">涉及线索：<span>{{this.sources}}</span>{{#if this.sourceEvidence.length}}<span class="log-evidence">（来自来源字段）</span>{{/if}}</div>{{/if}}
         </article>
         {{else}}
         <div class="log-empty">

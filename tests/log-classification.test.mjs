@@ -13,6 +13,23 @@ test('按消息迹象预分类，具体线索优先于通用异常，不从堆�
         [{message:'ok',stack:'at permission denied (modules/random)'}, '未分类']
     ]) assert.equal(from(content).category, category);
     assert.equal(from({reason:{message:'失效\n at fn'}}).summary, '失效');
+    assert.deepEqual(from('Failed to fetch'), {category:'网络请求', summary:'Failed to fetch', evidence:{signal:'Failed to fetch', confidence:'high', basis:'message'}});
+});
+
+test('分类证据只引用有限消息文本，不把任意堆栈名字当作分类依据', () => {
+    const result = from({message:'ok', stack:'Permission denied in modules/fake/main.js'});
+    assert.equal(result.category, '未分类');
+    assert.equal(result.evidence.confidence, 'none');
+});
+
+test('可信来源路径才生成模组/系统/Foundry 标签，并保留可解释证据', () => {
+    const store = new LogStore();
+    store.add({level:'error', type:'console', content:[{stack:'at fn (https://host/modules/demo/main.js:2:3)\nat core (https://host/scripts/foundry.mjs:4:5)'}]}, new Date(0));
+    const group = store.logs[0];
+    assert.deepEqual(group.sources, ['模组:demo', 'Foundry 核心']);
+    assert.deepEqual(group.sourceEvidence.map(item => item.label), ['模组:demo', 'Foundry 核心']);
+    store.add({level:'error', type:'console', content:[{message:'modules/fake is mentioned', stack:'at fn (https://host/assets/app.js:2:3)'}]}, new Date(1));
+    assert.deepEqual(store.logs[1].sources, []);
 });
 
 test('只取有限参数和文本前缀，避免遍历大对象，摘要不拆分代理对', () => {
