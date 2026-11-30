@@ -1,7 +1,7 @@
 {
   "id": "Error-log",
   "title": "Error Log",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "适用于V13 V14的控制台报错收集mod",
   "authors": [
     {
@@ -20,5 +20,5 @@
   ],
   "url": "https://github.com/bingyuanshangdexianmiao/Error-log",
   "manifest": "https://github.com/bingyuanshangdexianmiao/Error-log/releases/latest/download/module.json",
-  "download": "https://github.com/bingyuanshangdexianmiao/Error-log/releases/download/v1.0.3/Error-log.zip"
+  "download": "https://github.com/bingyuanshangdexianmiao/Error-log/releases/download/v1.0.4/Error-log.zip"
 }
